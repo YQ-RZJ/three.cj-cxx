@@ -35,7 +35,23 @@ on:
         # std::exception_ptr::__from_native_exception_pointer（LLVM 16+
         # 才引入）。用 20240619（LLVM 18）编出的 libOpenAL32.a 在最终
         # DLL 链接时报该符号 undefined（本地 win x86 实测）。
-        default: "https://github.com/mstorsjo/llvm-mingw/releases/download/20220906/llvm-mingw-20220906-msvcrt-x86_64.zip"
+        # CI-PATCH10: 升级到 20261020 —— cjcj 官方 CI 构建 Windows C/C++
+        # 产物锁定的就是这一版（cjcj 仓库 build/pins.json →
+        # toolchains.windowsLlvmMingw，含 sha256），与其消费端完全同源。
+        default: "https://github.com/mstorsjo/llvm-mingw/releases/download/20261020/llvm-mingw-20261020-msvcrt-x86_64.zip"
+      cjcj-toolchain-url:
+        description: >-
+          cjcj 工具链 zip 下载地址（cangjie SDK 布局，内含 third_party/llvm，
+          clang/LLD 15.0.4 = cjcj-llvm fork @127a308）。填写后优先于 llvm-mingw：
+          用 cjcj 自带 clang/libc++ 编译依赖库，与消费端编译器完全同源，
+          消除 cjcj 链接 DLL 时的 duplicate symbol（std::__1::bad_function_call
+          析构/vtable 等，libc++ 头文件内联策略不同所致）。留空=用 llvm-mingw。
+        required: false
+        # CI-PATCH10: 默认留空 —— 实测 cjcj SDK 捆绑的 clang 无 mingw sysroot
+        #（CRT 在 third_party/mingw，链接时报 cannot find crt2.o/-lkernel32），
+        # 无法独立驱动 CMake；对齐方式改为使用 cjcj 官方 CI 锁定的
+        # llvm-mingw 20261020（见 llvm-mingw-url）。仅在确需 SDK 捆绑 clang 时填写。
+        default: ""
 
 permissions:
   contents: read
@@ -96,7 +112,7 @@ jobs:
       # 全部 undefined（three 消费侧实测，旧成功包是 msvcrt 世代工具链
       # 产出）。llvm-mingw msvcrt 变体一条工具链覆盖两架构，CRT 世代一致。
       - name: Install llvm-mingw (x86_64 msvcrt)
-        if: matrix.arch == 'x86_64'
+        if: matrix.arch == 'x86_64' && inputs.cjcj-toolchain-url == ''
         shell: pwsh
         run: |
           $url = "${{ inputs.llvm-mingw-url }}"
@@ -106,7 +122,7 @@ jobs:
           "LLVM_MINGW=$($dir.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Install llvm-mingw (arm64)
-        if: matrix.arch == 'arm64-v8a'
+        if: matrix.arch == 'arm64-v8a' && inputs.cjcj-toolchain-url == ''
         shell: pwsh
         run: |
           $url = "${{ inputs.llvm-mingw-url }}"
@@ -114,6 +130,54 @@ jobs:
           Expand-Archive llvm-mingw.zip -DestinationPath C:\
           $dir = Get-ChildItem C:\ -Directory -Filter "llvm-mingw-*" | Select-Object -First 1
           "LLVM_MINGW=$($dir.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      # CI-PATCH10: cjcj 工具链对齐 —— cjcj（cangjie 开发版 SDK）的 clang/LLD
+      # 为 15.0.4（github.com/cjcj-dev/cjcj-llvm fork @127a308），其 libc++ 与
+      # llvm-mingw 20220906（LLVM 15.0.0）的头文件内联策略不同：
+      # std::__1::bad_function_call 析构/vtable 在库内为强定义，与 cjcj 前端
+      # 编出的 DLL 链接时触发 duplicate symbol（three 消费侧实测）。
+      # llvm-mingw 上游无 15.0.4 release（15 线仅 15.0.0），故 cjcj 对齐模式
+      # 只能通过本输入提供 SDK zip。SDK 与 llvm-mingw 的两处差异在此修补：
+      # 1) 无 x86_64-w64-mingw32-* 三元组前缀编译器副本（clang 按 argv[0]
+      #    推断默认 target，复制即用）；
+      # 2) 包内 third_party/llvm/bin/ld.lld.exe 是损坏的占位文本（内容仅
+      #    "lld.exe" 7 字节，cjc �链接器静默失败 exit 1），用真正的 lld.exe 覆盖。
+      - name: Install cjcj toolchain (clang 15.0.4)
+        if: inputs.cjcj-toolchain-url != ''
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "${{ inputs.cjcj-toolchain-url }}" -OutFile cjcj-toolchain.zip
+          Expand-Archive cjcj-toolchain.zip -DestinationPath C:\cjcj-toolchain
+          # 定位 SDK 内的 llvm bin：优先 third_party/llvm/bin，兜底任意含 clang.exe 的 bin
+          $candidates = Get-ChildItem C:\cjcj-toolchain -Recurse -Filter "clang.exe" -ErrorAction SilentlyContinue |
+            Select-Object -ExpandProperty Directory
+          $llvmBin = ($candidates | Where-Object { $_.FullName -like "*third_party\llvm\bin*" } |
+            Select-Object -First 1).FullName
+          if (-not $llvmBin) { $llvmBin = ($candidates | Select-Object -First 1).FullName }
+          if (-not $llvmBin) { throw "cjcj 工具链 zip 中未找到 clang.exe（third_party/llvm/bin）" }
+          # 修补损坏的 ld.lld.exe 占位文件（真正链接器在同目录 lld.exe）
+          $lld = Join-Path $llvmBin "lld.exe"
+          if ((Test-Path $lld) -and ((Get-Item $lld).Length -gt 1MB)) {
+            Copy-Item $lld (Join-Path $llvmBin "ld.lld.exe") -Force
+          } else {
+            throw "cjcj 工具链 lld.exe 缺失或异常小（疑似损坏包），请检查下载内容"
+          }
+          # 生成 llvm-mingw 风格的三元组前缀编译器/工具副本
+          foreach ($p in @("x86_64-w64-mingw32", "aarch64-w64-mingw32")) {
+            foreach ($pair in @(
+              @("clang.exe", "$p-clang.exe"), @("clang++.exe", "$p-clang++.exe"),
+              @("clang.exe", "$p-gcc.exe"), @("clang++.exe", "$p-g++.exe"),
+              @("llvm-ar.exe", "$p-ar.exe"), @("llvm-ranlib.exe", "$p-ranlib.exe"),
+              @("llvm-strip.exe", "$p-strip.exe")
+            )) {
+              $s = Join-Path $llvmBin $pair[0]
+              if (Test-Path $s) { Copy-Item $s (Join-Path $llvmBin $pair[1]) -Force }
+            }
+          }
+          # bin 目录进 PATH：供不支持 --mingw 的组脚本按裸名探测 clang
+          $llvmBin | Out-File -FilePath $env:GITHUB_PATH -Append
+          # --mingw 期望“bin 的父目录”作为工具链根
+          "LLVM_MINGW=$(Split-Path $llvmBin -Parent)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Build all libraries
         shell: pwsh

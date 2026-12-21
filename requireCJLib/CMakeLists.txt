@@ -78,8 +78,14 @@ if(REQUIRECJ_FFI_SHARED)
             if(MSVC)
                 # CI-PATCH: /machine 必须跟目标架构一致——arm64 job 实测
                 # 硬编码 X64 生成 x64 桩库，链接报 LNK4272 machine type
-                # 'x64' conflicts with 'ARM64' 后 11 个符号全部 unresolved
-                if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)")
+                # 'x64' conflicts with 'ARM64' 后 11 个符号全部 unresolved。
+                # CI-PATCH11: 目标架构不能取 CMAKE_SYSTEM_PROCESSOR——交叉
+                # 编译时它是宿主 CPU（windows x64 主机编 arm64 也是 AMD64，
+                # 生成的 x64 桩在 arm64 链接报 machine type conflicts）。
+                # 以 VS 平台名为准，宿主判断只作兜底。
+                if(CMAKE_GENERATOR_PLATFORM MATCHES "ARM64" OR CMAKE_VS_PLATFORM_NAME MATCHES "ARM64")
+                    set(_LIB_MACHINE ARM64)
+                elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)")
                     set(_LIB_MACHINE ARM64)
                 else()
                     set(_LIB_MACHINE X64)
@@ -100,9 +106,23 @@ if(REQUIRECJ_FFI_SHARED)
                 if(NOT DLLTOOL_EXE)
                     message(FATAL_ERROR "MinGW 构建需要 dlltool（binutils）生成仓颉运行时导入桩")
                 endif()
-                if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|ARM64|arm64)")
+                # CI-PATCH11: 机器类型以编译器实际目标为准——交叉编译时
+                # CMAKE_SYSTEM_PROCESSOR 是宿主 CPU（windows x64 主机用
+                # aarch64-w64-mingw32 工具链编 arm64，宿主报 AMD64，按它
+                # 生成的 x64 桩链接 arm64 报 "machine type x64 conflicts
+                # with arm64"，windows arm64 job 实测）。用 -dumpmachine
+                # 取编译器目标三元组，宿主判断只作兜底。
+                execute_process(COMMAND "${CMAKE_C_COMPILER}" -dumpmachine
+                    OUTPUT_VARIABLE _STUB_TARGET_TRIPLE
+                    OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_QUIET
+                    RESULT_VARIABLE _STUB_DUMP_RESULT)
+                if(NOT _STUB_DUMP_RESULT EQUAL 0 OR "${_STUB_TARGET_TRIPLE}" STREQUAL "")
+                    set(_STUB_TARGET_TRIPLE "${CMAKE_SYSTEM_PROCESSOR}")
+                endif()
+                if(_STUB_TARGET_TRIPLE MATCHES "^(aarch64|ARM64|arm64)")
                     set(_DLLTOOL_MACHINE arm64)
-                elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|x64)")
+                elseif(_STUB_TARGET_TRIPLE MATCHES "^(x86_64|AMD64|x64)")
                     set(_DLLTOOL_MACHINE i386:x86-64)
                 else()
                     set(_DLLTOOL_MACHINE i386)

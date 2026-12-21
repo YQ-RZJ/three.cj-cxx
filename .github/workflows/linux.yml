@@ -26,6 +26,15 @@ on:
         description: "库清单（按序，留空=全部库）"
         required: false
         default: "bx,bimg,bimg_capi,bgfx,geometryc_capi,shaderc_capi,sdl,cimgui,openssl,tlsbridge,openal,miniaudio,jolt,luajit,ffi,napi,dlbridge,tracy"
+      cjcj-toolchain-url:
+        description: >-
+          cjcj 工具链 tar.gz（cangjie SDK 布局，内含 third_party/llvm，
+          clang/LLD 15.0.4 = cjcj-llvm fork）。解包后 bin 置于 PATH 最前，
+          各组脚本经 find_tool("clang") 优先命中 cjcj clang，依赖库与
+          消费端编译器同源；arm64 交叉仍走 aarch64-linux-gnu-gcc。留空=系统 clang。
+        required: false
+        # CI-PATCH10: 默认对齐 cjcj v0.0.2 linux-x64 包（clang/LLD 15.0.4）
+        default: "https://github.com/cjcj-dev/cjcj/releases/download/v0.0.2/cjcj-0.0.2-linux-x64.tar.gz"
 
 permissions:
   contents: read
@@ -106,6 +115,24 @@ jobs:
             libxtst-dev:arm64 \
             libgl1:arm64 libgl1-mesa-dev:arm64 || \
             echo "[WARN] arm64 X11/GL 多架构包安装失败（sdl_build.py 会按存在性关闭缺失的 X11 扩展）"
+
+      # CI-PATCH10: cjcj 工具链对齐 —— cjcj（cangjie 开发版 SDK）的 clang/LLD
+      # 为 15.0.4（github.com/cjcj-dev/cjcj-llvm fork）。bin 置于 PATH 最前，
+      # 各组脚本经 find_tool("clang") 优先命中 cjcj clang，依赖库与消费端
+      # 编译器同源。仅 x86_64 job 安装：arm64 交叉走 ci_build.py 硬编码的
+      # aarch64-linux-gnu-gcc，避免 x86_64 的 cjcj clang 被误探测成 arm64 编译器。
+      - name: Install cjcj toolchain (clang 15.0.4)
+        if: matrix.arch == 'x86_64'
+        run: |
+          curl -fsSL "${{ inputs.cjcj-toolchain-url }}" -o cjcj-sdk.tar.gz
+          mkdir -p "$RUNNER_TEMP/cjcj-sdk"
+          tar -xzf cjcj-sdk.tar.gz -C "$RUNNER_TEMP/cjcj-sdk"
+          BIN=$(find "$RUNNER_TEMP/cjcj-sdk" \( -type f -o -type l \) -path '*bin/clang' | head -1)
+          if [ -z "$BIN" ]; then
+            echo "[ERROR] cjcj 工具链包中未找到 bin/clang"
+            exit 1
+          fi
+          echo "$(dirname "$BIN")" >> "$GITHUB_PATH"
 
       - name: Build all libraries
         run: |

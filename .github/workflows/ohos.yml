@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       sdk-url:
-        description: "OHOS SDK 下载地址，默认华为云 6.1-LTS（包内含 windows/linux 两套组件包，Windows runner 取 windows 套件）"
+        description: "OHOS SDK 下载地址，默认华为云 5.0.1-Release（cjcj 官方 CI 锁定版本，见 cjcj build/pins.json crossSdks.ohos）"
         required: false
-        default: "https://repo.huaweicloud.com/harmonyos/os/6.1-LTS/ohos-sdk-windows_linux-public.tar.gz"
+        default: "https://repo.huaweicloud.com/openharmony/os/5.0.1-Release/ohos-sdk-windows_linux-public.tar.gz"
       arches:
         description: "架构，逗号分隔：x86_64,arm64-v8a（留空=全部）"
         required: false
@@ -30,6 +30,15 @@ on:
         description: "库清单（按序，留空=全部库）"
         required: false
         default: "bx,bimg,bimg_capi,bgfx,geometryc_capi,shaderc_capi,sdl,cimgui,openssl,tlsbridge,openal,miniaudio,jolt,luajit,ffi,napi,dlbridge,tracy"
+      cjcj-toolchain-url:
+        description: >-
+          cjcj 工具链 zip（windows-x64 宿主 + ohos 交叉目标，clang/LLD
+          15.0.4 = cjcj-llvm fork）。解包后 bin 置于 PATH 最前，与 cangjie
+          侧消费端编译器同源；C++ 编译仍由 OHOS SDK（--ohos-sdk）驱动。
+          留空=不安装。
+        required: false
+        # CI-PATCH10: 默认对齐 cjcj v0.0.2 windows-x64-ohos 交叉包（clang/LLD 15.0.4）
+        default: "https://github.com/cjcj-dev/cjcj/releases/download/v0.0.2/cjcj-0.0.2-windows-x64-ohos.zip"
 
 permissions:
   contents: read
@@ -66,19 +75,20 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/ohos-sdk-native
-          key: ohos-sdk-native-6.1-LTS-windows
+          key: ohos-sdk-native-5.0.1-windows
 
       - name: Download & extract OHOS SDK (windows native)
         if: steps.sdk-cache.outputs.cache-hit != 'true'
         run: |
           cd "$RUNNER_TEMP"
-          # 外层包结构（6.1-LTS 与 6.0.x 相同）：tar 解出 ohos-sdk/windows/
+          # 外层包结构（5.0.1 与 6.1-LTS 相同）：tar 解出 ohos-sdk/windows/
           # ohos-sdk/linux/，windows/ 下是各组件 zip（native-windows-x64-*.zip）
-          # CI-PATCH: 3.2GB 大文件长链下载，华为云 CDN 边缘节点会偶发主动
+          # CI-PATCH: 3GB 级大文件长链下载，华为云 CDN 边缘节点会偶发主动
           # 断连（curl 56 "schannel: server closed abruptly"——本机对同一
           # URL 的 HEAD/Range 分段实测全部正常，非协议兼容问题）。加
-          # 重试 + 断点续传（-C -），并对最终文件大小做完整性守卫。
-          EXPECT_SIZE=3236338192   # Content-Length @ 6.1-LTS（换 SDK 时同步改）
+          # 重试 + 断点续传（-C -），下载后用 cjcj pins.json 锁定的
+          # sha256 做完整性校验。
+          EXPECT_SHA256=575a245258270b7847bc9ea7045757e6430c61143e0958bfe2da89c7c8de9bf1
           for i in 1 2 3 4 5; do
             curl -fsSL -C - --retry 3 --retry-delay 5 --retry-all-errors \
               --connect-timeout 30 \
@@ -86,10 +96,10 @@ jobs:
             echo "[WARN] 下载第 $i 次失败（curl exit=$?），重试剩余 $((5 - i)) 次"
             sleep 10
           done
-          ACTUAL_SIZE=$(stat -c %s ohos-sdk.tar.gz 2>/dev/null || wc -c < ohos-sdk.tar.gz)
-          echo "downloaded size=$ACTUAL_SIZE expect>=$EXPECT_SIZE"
-          if [ "$ACTUAL_SIZE" -lt "$EXPECT_SIZE" ]; then
-            echo "[ERROR] SDK 下载不完整（$ACTUAL_SIZE < $EXPECT_SIZE），重试 5 次后仍失败"
+          ACTUAL_SHA=$(sha256sum ohos-sdk.tar.gz 2>/dev/null | cut -d' ' -f1)
+          echo "downloaded sha256=$ACTUAL_SHA expect=$EXPECT_SHA256"
+          if [ "$ACTUAL_SHA" != "$EXPECT_SHA256" ]; then
+            echo "[ERROR] SDK 下载不完整或内容不符（sha256 不匹配），重试 5 次后仍失败"
             exit 1
           fi
           tar -xzf ohos-sdk.tar.gz
@@ -151,6 +161,27 @@ jobs:
         shell: pwsh
         run: |
           "MSYS2_ROOT=C:\msys2-full" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      # CI-PATCH10: cjcj 工具链对齐 —— 与 OHOS SDK 并存：C++ 依赖仍由
+      # OHOS SDK（--ohos-sdk）编译，cjcj ohos 交叉 SDK（clang/LLD 15.0.4）
+      # bin 置于 PATH 最前，与 cangjie 侧消费端编译器同源。同时修补 cjcj
+      # 包内损坏的 ld.lld.exe 占位文件（7 字节文本，cjc 链接静默失败）。
+      - name: Install cjcj toolchain (clang 15.0.4)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "${{ inputs.cjcj-toolchain-url }}" -OutFile cjcj-toolchain.zip
+          Expand-Archive cjcj-toolchain.zip -DestinationPath C:\cjcj-toolchain
+          $candidates = Get-ChildItem C:\cjcj-toolchain -Recurse -Filter "clang.exe" -ErrorAction SilentlyContinue |
+            Select-Object -ExpandProperty Directory
+          $llvmBin = ($candidates | Where-Object { $_.FullName -like "*third_party\llvm\bin*" } |
+            Select-Object -First 1).FullName
+          if (-not $llvmBin) { $llvmBin = ($candidates | Select-Object -First 1).FullName }
+          if (-not $llvmBin) { throw "cjcj 工具链 zip 中未找到 clang.exe" }
+          $lld = Join-Path $llvmBin "lld.exe"
+          if ((Test-Path $lld) -and ((Get-Item $lld).Length -gt 1MB)) {
+            Copy-Item $lld (Join-Path $llvmBin "ld.lld.exe") -Force
+          }
+          $llvmBin | Out-File -FilePath $env:GITHUB_PATH -Append
 
       - name: Build all libraries (incl. SDL3 shared for static packaging)
         run: |

@@ -26,6 +26,15 @@ on:
         description: "库清单（按序，留空=全部库）"
         required: false
         default: "bx,bimg,bimg_capi,bgfx,geometryc_capi,shaderc_capi,sdl,cimgui,openssl,tlsbridge,openal,miniaudio,jolt,luajit,ffi,napi,dlbridge,tracy"
+      cjcj-toolchain-url:
+        description: >-
+          cjcj 工具链 tar.gz（darwin-arm64 宿主 + ios 交叉目标，clang/LLD
+          15.0.4 = cjcj-llvm fork）。解包后 bin 置于 PATH 最前，供探测
+          clang 的脚本与 cangjie 侧对齐消费端编译器；IOS 编译仍由
+          Xcode clang（-DCMAKE_SYSTEM_NAME=iOS）驱动。留空=不安装。
+        required: false
+        # CI-PATCH10: 默认对齐 cjcj v0.0.2 darwin-arm64-ios 交叉包（clang/LLD 15.0.4）
+        default: "https://github.com/cjcj-dev/cjcj/releases/download/v0.0.2/cjcj-0.0.2-darwin-arm64-ios.tar.gz"
 
 permissions:
   contents: read
@@ -56,6 +65,21 @@ jobs:
 
       # IOS 已对齐 mac 全量编译：各组 build.py 的 ALL_PLATFORMS 均声明支持
       # IOS 工具链（Xcode clang），由 ci_build.py 按全量组顺序编排
+      # CI-PATCH10: cjcj 工具链对齐 —— IOS 编译仍由 Xcode clang
+      #（-DCMAKE_SYSTEM_NAME=iOS）驱动，cjcj ios 交叉 SDK（clang/LLD 15.0.4）
+      # bin 置于 PATH 最前，供探测 clang 的脚本与 cangjie 侧消费端同源。
+      - name: Install cjcj toolchain (clang 15.0.4)
+        run: |
+          curl -fsSL "${{ inputs.cjcj-toolchain-url }}" -o cjcj-sdk.tar.gz
+          mkdir -p "$RUNNER_TEMP/cjcj-sdk"
+          tar -xzf cjcj-sdk.tar.gz -C "$RUNNER_TEMP/cjcj-sdk"
+          BIN=$(find "$RUNNER_TEMP/cjcj-sdk" \( -type f -o -type l \) -path '*bin/clang' | head -1)
+          if [ -z "$BIN" ]; then
+            echo "[ERROR] cjcj 工具链包中未找到 bin/clang"
+            exit 1
+          fi
+          echo "$(dirname "$BIN")" >> "$GITHUB_PATH"
+
       - name: Build all libraries
         run: |
           CMD="python3 .github/scripts/ci_build.py --platform IOS --arch ${{ matrix.arch }}"

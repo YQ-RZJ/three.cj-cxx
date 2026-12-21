@@ -1107,9 +1107,20 @@ def build_openssl(platform, arch, mode, libtype, toolchain, host, ctx, ssl_dir, 
             env["CFLAGS"] = "-target " + target + " -isysroot " + sdk_path
         else:
             # macOS native
+            # CI-PATCH12: 编译器必须用 xcrun 解析的 Xcode clang并显式传
+            # -isysroot——CI-PATCH10 把 cjcj SDK 的 clang-15 置于 PATH 最前，
+            # find_tool("clang") 拿到的是它；vanilla clang-15 没有 Apple
+            # clang 的 SDK 自动定位，不带 -isysroot 连 sys/types.h 都找不到
+            # （osx arm64 job 实测 fatal error: 'sys/types.h' file not found）。
+            sdk_path = subprocess.check_output(
+                ["xcrun", "--sdk", "macosx", "--show-sdk-path"],
+                stderr=subprocess.DEVNULL).decode().strip()
+            xcode_clang = subprocess.check_output(
+                ["xcrun", "-f", "clang"],
+                stderr=subprocess.DEVNULL).decode().strip()
             target = "arm64-apple-macosx" if arch == "arm64-v8a" else "x86_64-apple-macosx"
-            env["CC"] = find_tool("clang") or "clang"
-            env["CFLAGS"] = "-target " + target
+            env["CC"] = xcode_clang or (find_tool("clang") or "clang")
+            env["CFLAGS"] = "-target " + target + " -isysroot " + sdk_path
 
         # CI-PATCH: 用 perl 显式执行 Configure——macOS runner 的 checkout 不保留
         # exec 位，"./Configure" 直接执行报 Permission denied（perl 脚本）。
@@ -1209,7 +1220,19 @@ def build_tlsbridge(platform, arch, mode, host, ctx, ssl_dir, log_path, libtype=
         ssl_libs = "-L" + ssl_dir + " -lcrypto -lssl"
 
     elif platform in ("IOS", "OSX"):
-        cc = find_tool("clang") or "clang"
+        # CI-PATCH12: 编译器必须用 xcrun 解析的 Xcode clang——CI-PATCH10
+        # 把 cjcj SDK 的 clang-15 置于 PATH 最前，find_tool("clang") 拿到
+        # 的是它；无 Apple SDK 自动定位，OSX 分支又只传 -target 不传
+        # -isysroot，报 fatal error: 'stdlib.h' file not found（osx arm64
+        # job 实测）。统一 xcrun clang + 显式 isysroot。
+        def _xcode_clang(tool):
+            try:
+                return subprocess.check_output(["xcrun", "-f", tool],
+                                               stderr=subprocess.DEVNULL
+                                               ).decode().strip() or None
+            except Exception:
+                return None
+        cc = _xcode_clang("clang") or find_tool("clang") or "clang"
         ar = "ar"
         cflags = "-Wall -O2 -fPIC" if mode == "release" else "-Wall -g -O0 -fPIC"
         cflags += " -I" + os.path.join(ssl_dir, "include")
@@ -1228,7 +1251,9 @@ def build_tlsbridge(platform, arch, mode, host, ctx, ssl_dir, log_path, libtype=
             cflags += " -target " + target + " -isysroot " + sdk_path
         else:
             target = "arm64-apple-macosx" if arch == "arm64-v8a" else "x86_64-apple-macosx"
-            cflags += " -target " + target
+            sdk_path = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"],
+                                               stderr=subprocess.DEVNULL).decode().strip()
+            cflags += " -target " + target + " -isysroot " + sdk_path
         ssl_libs = "-L" + ssl_dir + " -lcrypto -lssl"
 
     else:

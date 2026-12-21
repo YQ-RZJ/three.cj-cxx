@@ -482,8 +482,22 @@ def cmake_configure_args(platform, mode, arch, libtype, toolchain, host, ctx):
     elif platform in ("MACOS", "IOS"):
         if host != "MACOS":
             raise RuntimeError("%s 必须在 macOS 上编译" % platform)
-        cc = find_tool("clang") or "clang"
-        cxx = find_tool("clang++") or "clang++"
+        # CI-PATCH12: 编译器必须用 Xcode 的 clang（xcrun 解析），不能从
+        # PATH 取——CI-PATCH10 把 cjcj SDK 的 clang-15 放在 PATH 最前后，
+        # find_tool("clang") 拿到的是它；该 clang 对 Xcode 16.x 新 SDK 的
+        # ObjC 头不兼容（NSObjCRuntime.h 报 unknown type name 'NSUInteger'
+        # 等成片错误，macos/ios job 实测），也没有 Apple clang 的
+        # sysroot->target 推断。原设计即"仍由 Xcode clang 驱动"。
+        def _xcode_clang(tool):
+            try:
+                out = subprocess.check_output(["xcrun", "-f", tool],
+                                              stderr=subprocess.DEVNULL,
+                                              universal_newlines=True).strip()
+                return out or None
+            except Exception:
+                return None
+        cc = _xcode_clang("clang") or find_tool("clang") or "clang"
+        cxx = _xcode_clang("clang++") or find_tool("clang++") or "clang++"
         args += ["-DCMAKE_C_COMPILER=" + cc, "-DCMAKE_CXX_COMPILER=" + cxx]
         # CI-PATCH8: MACOS 必须显式传目标架构——SDL 的 cmake/macros.cmake
         # 有自带 CPU 探测（"Detecting Target CPU Architecture"），在
@@ -494,11 +508,21 @@ def cmake_configure_args(platform, mode, arch, libtype, toolchain, host, ctx):
         # -arch，压制 SDL 的主机探测。
         if platform == "MACOS":
             args += ["-DCMAKE_OSX_ARCHITECTURES=" + ("arm64" if arch == "arm64" else "x86_64")]
+            # CI-PATCH11: cjcj SDK 的 clang-15（PATH 最前，CI-PATCH10）没有
+            # Apple clang"由 -isysroot 推断目标系统"的特性，默认落到达尔文
+            # 目标且部署目标过低——SDL 平台探测误判并报
+            # "SDL for macOS only supports deploying on 10.12 and above"
+            # （ios/macos job 实测）。显式传部署目标，CMake 转成
+            # -mmacosx-version-min，平台宏随之正确。
+            args += ["-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0"]
         if platform == "IOS":
             # CI-PATCH3: arm64-sim（模拟器 arm64）同样产出 arm64 架构，
             # 与 x86_64 模拟器（else 分支）经 sysroot=iphonesimulator 区分
             args += ["-DCMAKE_SYSTEM_NAME=iOS"]
             args += ["-DCMAKE_OSX_ARCHITECTURES=" + ("x86_64" if arch in ("x86_64", "x86_64-sim") else "arm64")]
+            # CI-PATCH11: 同上——cjcj clang-15 需要显式部署目标，
+            # CMake 经 -mios-version-min 传递，SDL 平台探测才会识别 iOS。
+            args += ["-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0"]
             if arch != "arm64":
                 args += ["-DCMAKE_OSX_SYSROOT=iphonesimulator"]
         # CI-PATCH: SDL 上游 CMakeLists 的 SDL_FRAMEWORK_USERNOTIFICATIONS/
