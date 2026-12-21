@@ -71,7 +71,7 @@ jobs:
       # CMAKE_OSX_ARCHITECTURES=-arch 交叉（arm64 原生 clang 通用）。
       - name: Install cjcj toolchain (clang 15.0.4)
         run: |
-          curl -fsSL "${{ inputs.cjcj-toolchain-url }}" -o cjcj-sdk.tar.gz
+          curl -fsSL "${{ inputs.cjcj-toolchain-url || 'https://github.com/cjcj-dev/cjcj/releases/download/v0.0.2/cjcj-0.0.2-darwin-arm64.tar.gz' }}" -o cjcj-sdk.tar.gz
           mkdir -p "$RUNNER_TEMP/cjcj-sdk"
           tar -xzf cjcj-sdk.tar.gz -C "$RUNNER_TEMP/cjcj-sdk"
           BIN=$(find "$RUNNER_TEMP/cjcj-sdk" \( -type f -o -type l \) -path '*bin/clang' | head -1)

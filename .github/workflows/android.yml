@@ -75,16 +75,18 @@ jobs:
       - name: Install pinned NDK (${{ inputs.ndk-version }})
         run: |
           cd $RUNNER_TEMP
-          wget -q https://dl.google.com/android/repository/android-ndk-${{ inputs.ndk-version }}-linux.zip
-          unzip -q android-ndk-${{ inputs.ndk-version }}-linux.zip
-          echo "NDK_HOME=$RUNNER_TEMP/android-ndk-${{ inputs.ndk-version }}" >> $GITHUB_ENV
+          # CI-PATCH13: push tag 触发时 inputs.* 全为空，用 || 兜底默认值
+          NDK_VER="${{ inputs.ndk-version || 'r27c' }}"
+          wget -q https://dl.google.com/android/repository/android-ndk-${NDK_VER}-linux.zip
+          unzip -q android-ndk-${NDK_VER}-linux.zip
+          echo "NDK_HOME=$RUNNER_TEMP/android-ndk-${NDK_VER}" >> $GITHUB_ENV
 
       # CI-PATCH10: cjcj 工具链对齐 —— C++ 依赖仍由 NDK（--ndk）编译，
       # cjcj android 交叉 SDK（clang/LLD 15.0.4）bin 置于 PATH 最前，供
       # 探测 clang 的脚本与 cangjie 侧消费端编译器同源。
       - name: Install cjcj toolchain (clang 15.0.4)
         run: |
-          curl -fsSL "${{ inputs.cjcj-toolchain-url }}" -o cjcj-sdk.tar.gz
+          curl -fsSL "${{ inputs.cjcj-toolchain-url || 'https://github.com/cjcj-dev/cjcj/releases/download/v0.0.2/cjcj-0.0.2-linux-x64-android.tar.gz' }}" -o cjcj-sdk.tar.gz
           mkdir -p "$RUNNER_TEMP/cjcj-sdk"
           tar -xzf cjcj-sdk.tar.gz -C "$RUNNER_TEMP/cjcj-sdk"
           BIN=$(find "$RUNNER_TEMP/cjcj-sdk" \( -type f -o -type l \) -path '*bin/clang' | head -1)

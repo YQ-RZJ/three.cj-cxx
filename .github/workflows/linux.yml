@@ -124,7 +124,7 @@ jobs:
       - name: Install cjcj toolchain (clang 15.0.4)
         if: matrix.arch == 'x86_64'
         run: |
-          curl -fsSL "${{ inputs.cjcj-toolchain-url }}" -o cjcj-sdk.tar.gz
+          curl -fsSL "${{ inputs.cjcj-toolchain-url || 'https://github.com/cjcj-dev/cjcj/releases/download/v0.0.2/cjcj-0.0.2-linux-x64.tar.gz' }}" -o cjcj-sdk.tar.gz
           mkdir -p "$RUNNER_TEMP/cjcj-sdk"
           tar -xzf cjcj-sdk.tar.gz -C "$RUNNER_TEMP/cjcj-sdk"
           BIN=$(find "$RUNNER_TEMP/cjcj-sdk" \( -type f -o -type l \) -path '*bin/clang' | head -1)
