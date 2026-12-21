@@ -99,7 +99,9 @@ jobs:
         if: matrix.arch == 'x86_64'
         shell: pwsh
         run: |
-          $url = "${{ inputs.llvm-mingw-url }}"
+          # CI-PATCH13: push tag 触发时 inputs.* 全为空（workflow_dispatch
+          # 的 default 不适用），必须用 || 兜底默认值
+          $url = "${{ inputs.llvm-mingw-url || 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261020/llvm-mingw-20261020-msvcrt-x86_64.zip' }}"
           Invoke-WebRequest -Uri $url -OutFile llvm-mingw.zip
           Expand-Archive llvm-mingw.zip -DestinationPath C:\
           $dir = Get-ChildItem C:\ -Directory -Filter "llvm-mingw-*" | Select-Object -First 1
@@ -109,7 +111,9 @@ jobs:
         if: matrix.arch == 'arm64-v8a'
         shell: pwsh
         run: |
-          $url = "${{ inputs.llvm-mingw-url }}"
+          # CI-PATCH13: push tag 触发时 inputs.* 全为空（workflow_dispatch
+          # 的 default 不适用），必须用 || 兜底默认值
+          $url = "${{ inputs.llvm-mingw-url || 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261020/llvm-mingw-20261020-msvcrt-x86_64.zip' }}"
           Invoke-WebRequest -Uri $url -OutFile llvm-mingw.zip
           Expand-Archive llvm-mingw.zip -DestinationPath C:\
           $dir = Get-ChildItem C:\ -Directory -Filter "llvm-mingw-*" | Select-Object -First 1

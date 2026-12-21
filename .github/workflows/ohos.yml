@@ -82,7 +82,7 @@ jobs:
           for i in 1 2 3 4 5; do
             curl -fsSL -C - --retry 3 --retry-delay 5 --retry-all-errors \
               --connect-timeout 30 \
-              "${{ inputs.sdk-url }}" -o ohos-sdk.tar.gz && break
+              "${{ inputs.sdk-url || 'https://repo.huaweicloud.com/openharmony/os/5.0.1-Release/ohos-sdk-windows_linux-public.tar.gz' }}" -o ohos-sdk.tar.gz && break
             echo "[WARN] 下载第 $i 次失败（curl exit=$?），重试剩余 $((5 - i)) 次"
             sleep 10
           done
@@ -151,6 +151,7 @@ jobs:
         shell: pwsh
         run: |
           "MSYS2_ROOT=C:\msys2-full" | Out-File -FilePath $env:GITHUB_ENV -Append
+
 
       - name: Build all libraries (incl. SDL3 shared for static packaging)
         run: |
