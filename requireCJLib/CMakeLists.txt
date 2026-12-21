@@ -78,8 +78,13 @@ if(REQUIRECJ_FFI_SHARED)
             if(MSVC)
                 # CI-PATCH: /machine 必须跟目标架构一致——arm64 job 实测
                 # 硬编码 X64 生成 x64 桩库，链接报 LNK4272 machine type
-                # 'x64' conflicts with 'ARM64' 后 11 个符号全部 unresolved
-                if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)")
+                # 'x64' conflicts with 'ARM64' 后 11 个符号全部 unresolved。
+                # CI-PATCH2: 目标架构优先取 CMAKE_GENERATOR_PLATFORM
+                #（-A ARM64 时由 CMake 设置）——CMAKE_SYSTEM_PROCESSOR 是
+                # 主机处理器（x64 runner 交叉编 arm64 实测仍为 AMD64），
+                # 不能作为交叉目标的判据。
+                if(CMAKE_GENERATOR_PLATFORM MATCHES "ARM64"
+                        OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)")
                     set(_LIB_MACHINE ARM64)
                 else()
                     set(_LIB_MACHINE X64)
@@ -96,13 +101,31 @@ if(REQUIRECJ_FFI_SHARED)
                 # -d/-l 短选项；且必须显式 -m 指定目标机器（llvm-dlltool
                 # 默认 x86，arm64 工具链不传会生成错误机器类型的桩），
                 # 从编译器目标推机器类型。
-                find_program(DLLTOOL_EXE dlltool)
+                # CI-PATCH2: 目标机器从编译器文件名前缀推断（llvm-mingw 的
+                # aarch64-w64-mingw32-gcc 自带架构）——CMAKE_SYSTEM_PROCESSOR
+                # 是主机处理器（x64 runner 交叉编 arm64 实测仍为 AMD64），
+                # 用它会生成 x64 桩库，链接报 machine type x64 conflicts
+                # with arm64（windows arm64 job 实测）。dlltool 优先取编译
+                # 器同目录的 llvm-dlltool（llvm-mingw 自带），避免 PATH 上
+                # MSYS2 的 x86_64 GNU dlltool 抢占。
+                get_filename_component(_CC_NAME "${CMAKE_C_COMPILER}" NAME)
+                get_filename_component(_CC_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
+                find_program(DLLTOOL_EXE llvm-dlltool
+                    HINTS "${_CC_DIR}" "${_CC_DIR}/.." NO_DEFAULT_PATH)
+                if(NOT DLLTOOL_EXE)
+                    find_program(DLLTOOL_EXE llvm-dlltool)
+                endif()
+                if(NOT DLLTOOL_EXE)
+                    find_program(DLLTOOL_EXE dlltool)
+                endif()
                 if(NOT DLLTOOL_EXE)
                     message(FATAL_ERROR "MinGW 构建需要 dlltool（binutils）生成仓颉运行时导入桩")
                 endif()
-                if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|ARM64|arm64)")
+                if(_CC_NAME MATCHES "^aarch64"
+                        OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|ARM64|arm64)")
                     set(_DLLTOOL_MACHINE arm64)
-                elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|x64)")
+                elseif(_CC_NAME MATCHES "^x86_64"
+                        OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|x64)")
                     set(_DLLTOOL_MACHINE i386:x86-64)
                 else()
                     set(_DLLTOOL_MACHINE i386)
