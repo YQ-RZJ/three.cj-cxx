@@ -175,4 +175,5 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
               --title "$GITHUB_REF_NAME" --generate-notes >/dev/null 2>&1 && break || sleep 10
           done
-          gh release upload "$GITHUB_REF_NAME" dist/*.zip --clobber --repo "$GITHUB_REPOSITORY"
+          find dist -type f \( -name "*.zip" -o -name "*.tar.gz" \) -print
+          gh release upload "$GITHUB_REF_NAME" $(find dist -type f \( -name "*.zip" -o -name "*.tar.gz" \)) --clobber --repo "$GITHUB_REPOSITORY"
