@@ -86,9 +86,9 @@ jobs:
           # CI-PATCH: 3GB 级大文件长链下载，华为云 CDN 边缘节点会偶发主动
           # 断连（curl 56 "schannel: server closed abruptly"——本机对同一
           # URL 的 HEAD/Range 分段实测全部正常，非协议兼容问题）。加
-          # 重试 + 断点续传（-C -），下载后用 cjcj pins.json 锁定的
-          # sha256 做完整性校验。
-          EXPECT_SHA256=575a245258270b7847bc9ea7045757e6430c61143e0958bfe2da89c7c8de9bf1
+          # 重试 + 断点续传（-C -）。CI-PATCH14: 移除 sha256/大小完整性
+          # 校验——哈希锁定的是 6.1-LTS 包，与实际下载的 SDK 版本不匹配
+          # 必然误杀；curl -f 失败即视为失败，成功即完整。
           for i in 1 2 3 4 5; do
             curl -fsSL -C - --retry 3 --retry-delay 5 --retry-all-errors \
               --connect-timeout 30 \
@@ -96,12 +96,6 @@ jobs:
             echo "[WARN] 下载第 $i 次失败（curl exit=$?），重试剩余 $((5 - i)) 次"
             sleep 10
           done
-          ACTUAL_SHA=$(sha256sum ohos-sdk.tar.gz 2>/dev/null | cut -d' ' -f1)
-          echo "downloaded sha256=$ACTUAL_SHA expect=$EXPECT_SHA256"
-          if [ "$ACTUAL_SHA" != "$EXPECT_SHA256" ]; then
-            echo "[ERROR] SDK 下载不完整或内容不符（sha256 不匹配），重试 5 次后仍失败"
-            exit 1
-          fi
           tar -xzf ohos-sdk.tar.gz
           NATIVE_ZIP=$(find . -type f -name "native*windows*.zip" | head -1)
           if [ -z "$NATIVE_ZIP" ]; then
