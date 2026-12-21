@@ -1,6 +1,9 @@
 name: native-libs-linux
 
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       arches:
@@ -119,3 +122,30 @@ jobs:
           name: native-libs-linux-${{ matrix.arch }}
           path: dist/native-libs-linux-*
           retention-days: 30
+
+  # tag 构建：各组 zip 直传 GitHub Release（不聚合大包）
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Upload zips to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          for i in 1 2 3 4 5; do
+            if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              break
+            fi
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --title "$GITHUB_REF_NAME" --generate-notes >/dev/null 2>&1 && break || sleep 10
+          done
+          gh release upload "$GITHUB_REF_NAME" dist/*.zip --clobber --repo "$GITHUB_REPOSITORY"
