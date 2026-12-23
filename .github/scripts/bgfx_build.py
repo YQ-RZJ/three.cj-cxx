@@ -271,12 +271,15 @@ def probe_ohos(sdk, arch):
 
 
 def probe_emsdk(emsdk):
-    exe = ".bat" if is_windows() else ""
+    # emsdk 新旧版本包装器后缀不同：老版 Windows 为 emcc.bat，
+    # 新版（如 7.x）为 emcc.exe，类 Unix 为无后缀脚本——逐一探测。
+    suffixes = [".exe", ".bat", ""] if is_windows() else ["", ".exe"]
     for base in (os.path.join(emsdk, "upstream", "emscripten"), emsdk):
-        emcc = os.path.join(base, "emcc" + exe)
-        emxx = os.path.join(base, "em++" + exe)
-        if os.path.exists(emcc) and os.path.exists(emxx):
-            return emcc, emxx
+        for exe in suffixes:
+            emcc = os.path.join(base, "emcc" + exe)
+            emxx = os.path.join(base, "em++" + exe)
+            if os.path.exists(emcc) and os.path.exists(emxx):
+                return emcc, emxx
     raise RuntimeError("无法在 emsdk 中找到 emcc/em++: %s" % emsdk)
 
 
@@ -458,9 +461,11 @@ def cmake_config(platform, mode, arch, libtype, toolchain, host, ctx):
             raise RuntimeError("EMSCRIPTEN 需要 emsdk 路径")
         cc, cxx = probe_emsdk(emsdk)
         cache["CMAKE_SYSTEM_NAME"] = "Emscripten"
-        cache["CMAKE_C_COMPILER"] = cc
-        cache["CMAKE_CXX_COMPILER"] = cxx
-        env_over["EMSDK"] = emsdk
+        # 编译器路径统一正斜杠——含反斜杠的 Windows 路径写入 CMake cache
+        # 会被当转义解析（如 C:\venv 的 "\v" 报 Invalid character escape）
+        cache["CMAKE_C_COMPILER"] = _fwd(cc)
+        cache["CMAKE_CXX_COMPILER"] = _fwd(cxx)
+        env_over["EMSDK"] = _fwd(emsdk)
         for d in (os.path.join(emsdk, "upstream", "emscripten"),
                   os.path.join(emsdk, "upstream", "bin"), os.path.join(emsdk, "node")):
             if os.path.isdir(d):
