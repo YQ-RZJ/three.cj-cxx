@@ -42,7 +42,7 @@ DIST_ROOT = os.path.join(CXX_ROOT, "dist")
 # 顺序即编译顺序：默认统一以 bgfx/sdl/imgui 开头（用户约定），
 # imgui 依赖 bgfx/sdl 的预编译库，恰好排在其后（配合每组跑完
 # 即暂存的收集策略，shared 组合的 --deps-lib 始终可用）
-_BASE_GROUPS = ["bgfx", "sdl", "imgui", "httpclient", "jolt", "luajit", "openal", "tracy", "cjbridge"]
+_BASE_GROUPS = ["bgfx", "sdl", "imgui", "httpclient", "jolt", "luajit", "openal", "tracy"]
 PLATFORM_GROUPS = {
     "LINUX":   list(_BASE_GROUPS),
     "WINDOWS": list(_BASE_GROUPS),
@@ -328,7 +328,7 @@ def main():
     # CI-PATCH: 选择性构建——组级按序过滤 + 库级全局清单（分发到各组，
     # 组收到 0 个自己的库时整组跳过）；缺省=全量
     ap.add_argument("--groups", default=None,
-                    help="逗号分隔的组清单（按序）：bgfx,httpclient,imgui,jolt,luajit,openal,sdl,tracy,cjbridge")
+                    help="逗号分隔的组清单（按序）：bgfx,httpclient,imgui,jolt,luajit,openal,sdl,tracy")
     ap.add_argument("--libs", default=None,
                     help="逗号分隔的库清单（按序，全局）：如 bx,bgfx,openssl,tlsbridge")
     ap.add_argument("--jobs", type=int, default=4)

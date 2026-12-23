@@ -20,9 +20,6 @@ cxx/
 ├── openssl/               # TLS / cryptography (embeds the full crypto/ssl tree)
 ├── tracy/                 # Real-time profiler
 ├── tlsbridge/             # In-house: OpenSSL threading bridge (TLS backend for httpclient4cj)
-├── dlbridge/              # In-house: dynamic-loading bridge (httpclient4cj loads OpenSSL dynamically)
-├── requireCJLib/          # In-house: CMake helpers (link native libs against the Cangjie runtime, with import stub)
-├── requireCJLib-ark/      # In-house: NAPI variant (OHOS only)
 ├── build.py / clean.py    # One-shot local build/clean
 └── .github/               # CI workflows & build-group scripts (incl. collect_dist.py packaging)
 ```
@@ -72,15 +69,12 @@ cxx/
 |---|---|---|---|
 | OpenSSL | 3.6.4 | Apache-2.0 | TLS & cryptography (embeds the full crypto/ssl tree) |
 | tlsbridge (in-house) | this project | this project | OpenSSL threading/callback bridge (for `httpclient4cj`) |
-| dlbridge (in-house) | this project | this project | runtime dynamic-loading bridge |
 
-### Profiling / Runtime Integration (in-house)
+### Profiling (in-house)
 
 | Component | Notes |
 |---|---|
 | tracy | Real-time profiler (0.14.1, BSD-3-Clause; consumed by `tracy4cj`) |
-| requireCJLib | CMake helpers: link native libraries against the Cangjie runtime; includes the import stub `cangjie-runtime-stub.def` for environments without the runtime |
-| requireCJLib-ark | NAPI variant (OHOS only; produces `librequirecj_napi`) |
 
 ## Build Artifacts
 
@@ -95,6 +89,6 @@ Windows toolchain note: use the **llvm-mingw 20220906 (LLVM 15, msvcrt variant)*
 
 ## Licenses
 
-- This project (in-house components: joltc / tlsbridge / dlbridge / requireCJLib(-ark) / build scripts) is released under the **Apache-2.0** license; see the root [LICENSE](./LICENSE) for the full text.
+- This project (in-house components: joltc / tlsbridge / build scripts) is released under the **Apache-2.0** license; see the root [LICENSE](./LICENSE) for the full text.
 - Each third-party library remains under its own license listed above; full texts live in each subdirectory (for bgfx-family nested third-party deps, the declarations inside each `3rdparty/` apply).
 - Keep each library's license text intact when redistributing (the CI archives already preserve them).

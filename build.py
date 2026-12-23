@@ -33,7 +33,7 @@ SCRIPTS = os.path.join(HERE, ".github", "scripts")
 
 # 组 → 收编脚本（与 .github/scripts 对齐）
 GROUPS = ["bgfx", "imgui", "sdl", "openal", "jolt", "luajit",
-          "httpclient", "cjbridge", "tracy"]
+          "httpclient", "tracy"]
 
 # CLI 暴露的平台（组内 BSD/EMSCRIPTEN 未暴露，如需手动调用各组脚本）
 CLI_PLATFORMS = ["LINUX", "WINDOWS", "OSX", "ANDROID", "OHOS", "IOS"]
@@ -47,7 +47,6 @@ GROUP_PLATFORMS = {
     "jolt":      {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
     "luajit":    {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
     "httpclient":{"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
-    "cjbridge":  {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
     "tracy":     {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
 }
 

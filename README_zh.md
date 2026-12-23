@@ -20,9 +20,6 @@ cxx/
 ├── openssl/               # TLS / 加解密（内嵌全量 crypto/ssl 源码）
 ├── tracy/                 # 实时性能剖析器
 ├── tlsbridge/             # 自研：OpenSSL 线程桥（httpclient4cj 的 TLS 后端）
-├── dlbridge/              # 自研：动态库装载桥（httpclient4cj 动态加载 OpenSSL）
-├── requireCJLib/          # 自研：CMake 助手（原生库链接仓颉运行时，含导入桩）
-├── requireCJLib-ark/      # 自研：NAPI 变体（仅 OHOS）
 ├── build.py / clean.py    # 本地一键构建/清理
 └── .github/               # CI 工作流与构建组脚本（含 collect_dist.py 归包）
 ```
@@ -72,15 +69,12 @@ cxx/
 |---|---|---|---|
 | OpenSSL | 3.6.4 | Apache-2.0 | TLS 与加解密（内嵌完整 crypto/ssl 树） |
 | tlsbridge（自研） | 同项目 | 同项目 | OpenSSL 线程/回调桥（供 `httpclient4cj`） |
-| dlbridge（自研） | 同项目 | 同项目 | 运行时动态装载桥 |
 
-### 剖析 / 运行时对接（自研）
+### 剖析（自研）
 
 | 组件 | 说明 |
 |---|---|
 | tracy | 实时剖析器（0.14.1，BSD-3-Clause；供 `tracy4cj`） |
-| requireCJLib | CMake 助手：原生库链接仓颉运行时；含无运行时环境的导入桩 `cangjie-runtime-stub.def` |
-| requireCJLib-ark | NAPI 变体（仅 OHOS，产出 `librequirecj_napi`） |
 
 ## 构建产物
 
@@ -95,6 +89,6 @@ Windows 工具链注意：必须使用与仓颉 SDK 同代的 **llvm-mingw 20220
 
 ## 许可证
 
-- 本项目（自研组件：joltc / tlsbridge / dlbridge / requireCJLib(-ark) / 构建脚本）以 **Apache-2.0** 许可发布，全文见根目录 [LICENSE](./LICENSE)。
+- 本项目（自研组件：joltc / tlsbridge / 构建脚本）以 **Apache-2.0** 许可发布，全文见根目录 [LICENSE](./LICENSE)。
 - 各三方库遵循上表所列许可证，全文见各子目录（bgfx 系嵌套三方以各 `3rdparty/` 内声明的为准）。
 - 分发时须一并保留各库许可证文本（CI 归包已保留）。
