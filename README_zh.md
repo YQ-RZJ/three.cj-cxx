@@ -1,94 +1,111 @@
-# three.cj-cxx
+﻿# three.cj-cxx
 
-**three.cj-cxx** 是仓颉 3D 引擎运行时 [three.cj(github)](https://github.com/YQ-RZJ/three.cj) ([three.cj(gitcode)](https://atomgit.com/Cangjie-TPC/three.cj)) 的原生依赖层项目：集中托管引擎所需全部 C/C++ 原生库（三方 vendored 源码 + 自研桥接库），并提供一套跨平台 CI 构建体系（`.github/workflows/` + `.github/scripts/`），产出仓颉侧 FFI 绑定包（`bgfx4cj`、`sdl4cj`、`jolt4cj`、`openalsoft4cj` 等）可链接的静态/动态库产物。
+**three.cj-cxx** 是仓颉 3D 引擎运行时 [three.cj(github)](https://github.com/YQ-RZJ/three.cj) ([three.cj(gitcode)](https://atomgit.com/Cangjie-TPC/three.cj)) 的原生依赖层。
 
-> three.cj 项目通过 CI 产物（`native-libs-<platform>-<arch>.zip`，归包至其 `libs/` 目录）消费本项目的构建结果；本项目不包含任何仓颉源码。
+> **本仓库当前是「仅 WebAssembly」分支**：这里的原生库全部按 **`wasm32-wasi`**（cjc 唯一支持的 wasm 目标）构建，产物交给 `three.cj/libs-wasm/` 使用；不再从本仓库构建桌面/移动原生目标。
 
 ## 项目结构
 
 ```
-cxx/
-├── bgfx.cmake/            # 渲染后端（内嵌 bgfx / bimg / bx 及其 3rdparty 嵌套依赖）
-├── SDL/                   # 窗口与输入（SDL3）
-├── cimgui/                # 即时模式 UI C API（内嵌 Dear ImGui）
+three.cj-cxx/
+├── bgfx.cmake/            # 渲染后端（bgfx / bimg / bx + 三个 C API 包装）
+├── cimgui/                # 即时模式 UI 的 C API（Dear ImGui）；WASI 分支在 CMakeLists.txt
 ├── imgui_impl_bgfx/       # ImGui 的 bgfx 渲染后端
-├── JoltPhysics/           # 物理引擎（joltc 依赖其 Jolt 源码）
-├── joltc/                 # Jolt 的 C API 封装
-├── LuaJIT/                # Lua 解释器与 JIT
-├── miniaudio/             # 单头音频引擎
-├── openal-soft/           # 音频（OpenAL 实现，内嵌 ghc_filesystem 等）
-├── openssl/               # TLS / 加解密（内嵌全量 crypto/ssl 源码）
-├── tracy/                 # 实时性能剖析器
-├── tlsbridge/             # 自研：OpenSSL 线程桥（httpclient4cj 的 TLS 后端）
-├── build.py / clean.py    # 本地一键构建/清理
-└── .github/               # CI 工作流与构建组脚本（含 collect_dist.py 归包）
+├── JoltPhysics/           # 物理引擎（joltc 基于其 Jolt 源码构建）
+├── joltc/                 # Jolt 的 C API 包装
+├── lua-5.5.1/             # Lua 5.5.1 源码（替代 LuaJIT，可在 wasm 下编译）
+├── miniaudio/             # 音频解码（仅 ma_decoder_*）
+├── webnet/                # 宿主侧 fetch 桥（webnet.js），供 three.network.http 使用
+├── webwindow/             # 宿主侧窗口/输入/显示/剪贴板桥（webwindow.js），替代 SDL3
+├── webaudio/              # 宿主侧音频输出桥（webaudio.js），替代 OpenAL
+├── wasi-cjcj-toolchain.cmake  # 共享 CMake 工具链：cjcj 的 clang + wasi-sysroot
+└── .github/scripts/       # 构建脚本（wasi_libs_build.py、lua_wasi_build.py）
 ```
 
-## 库清单（含嵌套子依赖）
+## 构建
 
-> 上层仓库内的 `3rdparty/`、`external/` 等嵌套子项目一并列出；版本为编写时源码快照，升级以各子目录内版本头文件为准。
+两个脚本覆盖全部产物，输出目录都是 `../three.cj/libs-wasm/`。
 
-### 渲染后端 — bgfx.cmake
+```bash
+# 1) C/C++ 库：bgfx 系、Jolt/joltc、imgui、miniaudio
+python .github/scripts/wasi_libs_build.py
 
-| 库 | 版本 | 协议 | 说明 |
-|---|---|---|---|
-| bgfx | submodule @ `73d1585f` | BSD-2-Clause | 跨平台渲染抽象（Vulkan/Metal/D3D12/GLES） |
-| bx | 随 bgfx | BSD-2-Clause | 基础库（容器/数学/线程） |
-| bimg | 随 bgfx | BSD-2-Clause | 图像编解码框架 |
-| shaderc_capi / geometryc_capi / bimg_capi | 随 bgfx.cmake | BSD-2-Clause | 本项目构建的 C API 封装层 |
-| ↳ bgfx/3rdparty：glslang、spirv-tools、spirv-cross、spirv-headers、khronos、dawn、dear-imgui、directx-headers、metal-cpp、meshoptimizer、stb、cgltf、renderdoc、h264、l-smash、sdf、native_app_glue、d3d4linux 等 | 各随上游 | 各自协议 | bgfx 内嵌三方 |
-| ↳ bimg/3rdparty：astc-encoder、dav1d、libavif、etcpak、etc1、etcpack、libsquish、lodepng、nvtt、edtaa3、iqa 等 | 各随上游 | 各自协议 | 纹理编解码三方 |
-| ↳ bx/3rdparty：catch 等 | 随上游 | MIT | 测试与基础三方 |
+# 2) Lua 5.5.1（按 C++ 编译，用 C++ 异常替代 wasi 缺失的 setjmp）
+python .github/scripts/lua_wasi_build.py
+```
 
-### 窗口 / UI / 输入
+前置条件：
 
-| 库 | 版本 | 协议 | 说明 |
-|---|---|---|---|
-| SDL（SDL3） | 3.5.0 | zlib | 窗口、事件、输入；内嵌 `external/`（LPdir 等） |
-| cimgui | 1.92.9 | MIT | Dear ImGui 的 C API 绑定（内嵌 imgui 源码） |
-| imgui_impl_bgfx | 随 bgfx | MIT | ImGui 渲染后端（bgfx 实现） |
+- **`D:/venv/cjcj-wasm`** —— 带 wasm 支持的 cjcj 发行版，工具链取其中的
+  `third_party/llvm/bin/clang.exe` 与 `third_party/wasi-sysroot`。
+- CMake ≥ 3.16 + Ninja。CMake 4.x 需要 `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`
+  （脚本已处理）。
+- cjcj-wasm 未随包提供 wasm 版 `libclang_rt.builtins-wasm32.a`，clang 无法链接可执行
+  文件；工具链设了 `CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY`，产物统一为静态库。
 
-### 音频
+## 对上游源码打的补丁
 
-| 库 | 版本 | 协议 | 说明 |
-|---|---|---|---|
-| openal-soft | 3.18.2 | LGPL-2.1 | OpenAL 实现（含 EFX）；内嵌 ghc_filesystem 等 |
-| miniaudio | 0.11.24 | MIT-0 | 单头音频引擎（`openalsoft4cj` 的备用后端） |
+都是 `wasm32-wasi` 平台适配，不改变原生行为：
 
-### 物理 / 脚本
+| 文件 | 改动 |
+| --- | --- |
+| `bgfx.cmake/bx/include/bx/platform.h` | 新增 `BX_PLATFORM_WASI`（`__wasi__`） |
+| `bgfx.cmake/bx/src/debug.cpp` | wasi 下禁用 `__builtin_return_address` 调用栈 |
+| `bgfx.cmake/bx/src/process.cpp` | wasi 无 `popen`/`pclose` |
+| `bgfx.cmake/bimg/3rdparty/nvtt/nvcore/{posh.h,nvcore.h}` | 识别 wasm32 / wasi |
+| `JoltPhysics/Jolt/Core/Core.h` | `__wasi__` 复用 `JPH_PLATFORM_WASM` 分支 |
+| `cimgui/CMakeLists.txt` | 新增 WASI 构建分支（libimgui.a = cimgui + imgui_impl_bgfx） |
+| `lua-5.5.1/src/luaconf.h` | C++ 分支把 `LUA_API` 定为 `extern "C"`，保证公开 API 不被 C++ 改名 |
+| `lua-5.5.1/src/ldo.c` | C++ 异常模式下 `lua_longjmp.b` 用 `int` 占位（wasi 无 `jmp_buf`） |
 
-| 库 | 版本 | 协议 | 说明 |
-|---|---|---|---|
-| JoltPhysics | 3.16（JPH API 202） | MIT | 物理引擎（刚体/软体/载具/角色） |
-| joltc | 随 Jolt | MIT | Jolt 的 C API 封装（供 `jolt4cj`） |
-| LuaJIT | 2.1（rolling） | MIT | Lua 解释器与 JIT（供 `luajit4cj`） |
+## 本分支删除的内容
 
-### 网络 / 安全
+`openssl/`、`tlsbridge/`、`tracy/`、`SDL/`、`openal-soft/`，以及按平台拆分的构建脚本与
+CI workflow。原因：浏览器 wasm 没有裸 socket/TLS（HTTP 改走 `webnet` fetch 桥）、没有
+剖析器传输通道、没有原生窗口系统与音频设备（窗口/音频改走 `webwindow` / `webaudio`
+宿主 JS 桥），LuaJIT 已由 Lua 5.5.1 取代。
 
-| 库 | 版本 | 协议 | 说明 |
-|---|---|---|---|
-| OpenSSL | 3.6.4 | Apache-2.0 | TLS 与加解密（内嵌完整 crypto/ssl 树） |
-| tlsbridge（自研） | 同项目 | 同项目 | OpenSSL 线程/回调桥（供 `httpclient4cj`） |
+## SDL3 / OpenAL 已删除：窗口与音频改由宿主 JS 提供
 
-### 剖析（自研）
+`SDL/`、`openal-soft/` 两棵源码树**已从本仓库删除**，wasm 版的窗口/输入/音频改走宿主
+JS import（与 `webnet` 同一套模式）：
 
-| 组件 | 说明 |
-|---|---|
-| tracy | 实时剖析器（0.14.1，BSD-3-Clause；供 `tracy4cj`） |
+| 能力 | 宿主 JS 桥 | 引擎侧对应实现（`three.cj/src`） |
+| --- | --- | --- |
+| 网络 | `webnet/webnet.js` | `network/http/NetworkHttpWeb.cj` |
+| 窗口/输入/显示/剪贴板 | `webwindow/webwindow.js` | `_vendor/sdl4cj/sdl/WebWasm.cj` |
+| 音频输出 | `webaudio/webaudio.js` | `_vendor/openalsoft4cj/{al,alc,efx}/WebWasm.cj` |
 
-## 构建产物
+做法：引擎侧用 `@When[os == "WASI"]` 提供与原生实现**同名同签名**的 `SDL_*_cj` /
+`al*_cj` 包装（只覆盖引擎实际引用的 144 个 SDL + 48 个 AL 函数），原生实现则加
+`@When[os != "WASI"]` 守卫。这样 `three.window.*` / `three.core.*` / `three.audio.*`
+的调用方代码零改动。
 
-CI 按平台工作流（windows/linux/macos/android/ohos/ios）产出 `native-libs-<platform>-<arch>.zip`：
+宿主接入方式（详见各 `*.js` 文件头）：
 
-- **架构**：x86_64 / arm64-v8a
-- **模式**：debug / release × static / shared
-- 静态包：`.a` / `.lib`；动态包：`.so` / `.dll` / `.dylib` 及配套导入库（`.dll.a` / `.lib`）
-- 本地构建：`python build.py`（各平台参数见 `.github/scripts/` 内组脚本帮助）
+```js
+import { createWebnetImports } from "./webnet/webnet.js";
+import { createWebwindowImports } from "./webwindow/webwindow.js";
+import { createWebaudioImports } from "./webaudio/webaudio.js";
 
-Windows 工具链注意：必须使用与仓颉 SDK 同代的 **llvm-mingw 20220906（LLVM 15，msvcrt 变体）**——更新版本（LLVM 16+）编出的 C++ 归档引用 `std::exception_ptr::__from_native_exception_pointer`，与仓颉运行时自带的 libc++ 15 链接时报 undefined。
+const imports = {
+  ...createWebnetImports(memory),
+  ...createWebwindowImports(memory, { container: document.body }),
+  ...createWebaudioImports(memory),
+};
+```
 
-## 许可证
+### 为什么不用 emscripten 编 SDL3 / OpenAL
 
-- 本项目（自研组件：joltc / tlsbridge / 构建脚本）以 **Apache-2.0** 许可发布，全文见根目录 [LICENSE](./LICENSE)。
-- 各三方库遵循上表所列许可证，全文见各子目录（bgfx 系嵌套三方以各 `3rdparty/` 内声明的为准）。
-- 分发时须一并保留各库许可证文本（CI 归包已保留）。
+本机实测过 `D:/venv/emsdk`（emcc 7.0.5），结论是**产物不可共用**：
+
+- libc/运行时不同：emscripten 自带 musl + JS syscall 层，cjc 用
+  `cjcj-wasm/third_party/wasi-sysroot`。
+- `emcc` 确实能链接 cjc 的对象：cjc 的 wasm 对象 + cjc 的 `libcangjie-runtime.a` +
+  emscripten 的 `libSDL3.a`，只补两个 libc 数据符号（`errno`、`_CLOCK_MONOTONIC`）
+  就能链接通过。
+- **但跑不起来**：`cangjie wasm32 runtime: out of memory allocating 61 bytes
+  (arena 0 bytes)` —— cjc 的 wasm GC 堆要从 `__heap_base` 之后取 arena，而这块已被
+  emscripten 的 dlmalloc 占用；`libcangjie-runtime.a` 是预编译产物，改不了。
+
+因此窗口/音频走宿主 JS，不再保留 SDL3/OpenAL 的 wasm 构建路径。

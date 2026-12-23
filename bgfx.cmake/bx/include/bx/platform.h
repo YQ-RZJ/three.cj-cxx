@@ -68,6 +68,12 @@
 #define BX_PLATFORM_WINDOWS    0
 #define BX_PLATFORM_WINRT      0
 #define BX_PLATFORM_XBOXONE    0
+// WASI / wasm32-wasi（three.cj wasm 目标）：cjc 的 wasm 产物是 wasi ABI，
+// 不是 emscripten ABI，因此不能走 BX_PLATFORM_EMSCRIPTEN 分支。
+// 该平台没有 GL/WebGL 上下文，bgfx 只能编出 noop 渲染器。
+#ifndef BX_PLATFORM_WASI
+#	define BX_PLATFORM_WASI 0
+#endif // BX_PLATFORM_WASI
 
 // http://sourceforge.net/apps/mediawiki/predef/index.php?title=Compilers
 #if defined(__clang__)
@@ -211,6 +217,10 @@
 #elif defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)
 #	undef  BX_PLATFORM_OSX
 #	define BX_PLATFORM_OSX __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__
+#elif defined(__wasi__)
+// three.cj wasm 补丁：wasm32-wasi 平台（clang --target=wasm32-wasi）
+#	undef  BX_PLATFORM_WASI
+#	define BX_PLATFORM_WASI 1
 #elif defined(__wasm__)
 #	include <emscripten/version.h>
 #	undef  BX_PLATFORM_EMSCRIPTEN
@@ -279,6 +289,7 @@
 	||  BX_PLATFORM_PS5        \
 	||  BX_PLATFORM_RPI        \
 	||  BX_PLATFORM_VISIONOS   \
+	||  BX_PLATFORM_WASI       \
 	)
 
 ///
@@ -297,6 +308,7 @@
 	||  BX_PLATFORM_PS5        \
 	||  BX_PLATFORM_RPI        \
 	||  BX_PLATFORM_VISIONOS   \
+	||  BX_PLATFORM_WASI       \
 	||  BX_PLATFORM_WINDOWS    \
 	||  BX_PLATFORM_WINRT      \
 	||  BX_PLATFORM_XBOXONE    \
@@ -392,6 +404,8 @@
 #	define BX_PLATFORM_NAME "RaspberryPi"
 #elif BX_PLATFORM_VISIONOS
 #	define BX_PLATFORM_NAME "visionOS"
+#elif BX_PLATFORM_WASI
+#	define BX_PLATFORM_NAME "WASI"
 #elif BX_PLATFORM_WINDOWS
 #	define BX_PLATFORM_NAME "Windows"
 #elif BX_PLATFORM_WINRT

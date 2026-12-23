@@ -442,7 +442,10 @@ namespace bx
 
 	BX_NO_INLINE uint32_t getCallStackGccBuiltin(uint32_t _skip, uint32_t _max, uintptr_t* _outStack)
 	{
-#if BX_COMPILER_GCC || BX_COMPILER_CLANG
+	// three.cj wasm 补丁：非 Emscripten 的 wasm 目标不支持 __builtin_return_address
+	// （clang 报 "Non-Emscripten WebAssembly hasn't implemented __builtin_return_address"），
+	// wasi 下调用栈采集直接返回 0（能力丢失，仅影响 bx 的堆栈打印）。
+#if (BX_COMPILER_GCC || BX_COMPILER_CLANG) && !BX_PLATFORM_WASI
 		BX_PRAGMA_DIAGNOSTIC_PUSH();
 		BX_PRAGMA_DIAGNOSTIC_IGNORED_CLANG_GCC("-Wframe-address");
 
@@ -521,7 +524,7 @@ namespace bx
 #else
 		BX_UNUSED(_skip, _max, _outStack);
 		return 0;
-#endif // BX_COMPILER_GCC || BX_COMPILER_CLANG
+#endif // (BX_COMPILER_GCC || BX_COMPILER_CLANG) && !BX_PLATFORM_WASI
 	}
 
 #if !BX_PLATFORM_WINDOWS

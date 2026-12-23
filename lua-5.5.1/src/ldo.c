@@ -60,7 +60,13 @@
 /* chained list of long jump buffers */
 typedef struct lua_longjmp {
   struct lua_longjmp *previous;
+#if defined(__cplusplus) && !defined(LUA_USE_LONGJMP)
+  /* three.cj wasm 补丁：C++ 异常模式（LUAI_THROW/LUAI_TRY 走 throw/catch）
+    从不使用跳转缓冲；wasm32-wasi 下 clang 未提供 jmp_buf，故用占位字段。*/
+  int b;
+#else
   jmp_buf b;
+#endif
   volatile TStatus status;  /* error code */
 } lua_longjmp;
 

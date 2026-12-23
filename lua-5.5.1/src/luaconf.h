@@ -312,7 +312,16 @@
 
 #else				/* }{ */
 
+/*
+** three.cj wasm 补丁：Lua 按 C++ 编译（wasi-libc 无 setjmp，改用 C++ 异常），
+** 此时必须把公开 API 标记为 extern "C"，否则符号被 C++ 改名，
+** 仓颉 FFI（foreign func lua_*）无法按 C 名字链接。
+*/
+#if defined(__cplusplus)
+#define LUA_API		extern "C"
+#else
 #define LUA_API		extern
+#endif
 
 #endif				/* } */
 

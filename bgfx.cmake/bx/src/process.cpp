@@ -8,9 +8,11 @@
 #include <stdio.h>
 
 #ifndef BX_CONFIG_CRT_PROCESS
+// three.cj wasm 补丁：wasm32-wasi 的 libc 没有 popen/pclose，关闭进程管道能力
 #	define BX_CONFIG_CRT_PROCESS !(0  \
 			|| BX_CRT_NONE            \
 			|| BX_PLATFORM_EMSCRIPTEN \
+			|| BX_PLATFORM_WASI       \
 			|| BX_PLATFORM_PS4        \
 			|| BX_PLATFORM_PS5        \
 			|| BX_PLATFORM_WINRT      \

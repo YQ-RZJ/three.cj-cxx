@@ -1,94 +1,99 @@
-# three.cj-cxx
+﻿# three.cj-cxx
 
-**three.cj-cxx** is the native dependency layer of [three.cj(github)](https://github.com/YQ-RZJ/three.cj) ([three.cj(gitcode)](https://atomgit.com/Cangjie-TPC/three.cj)), a 3D engine runtime written in the Cangjie programming language. It hosts all C/C++ native libraries required by the engine (vendored third-party sources + in-house bridging libraries) and provides a cross-platform CI build system (`.github/workflows/` + `.github/scripts/`) that produces static/dynamic library artifacts for the Cangjie-side FFI binding packages (`bgfx4cj`, `sdl4cj`, `jolt4cj`, `openalsoft4cj`, ...).
+**three.cj-cxx** is the native dependency layer of [three.cj(github)](https://github.com/YQ-RZJ/three.cj) ([three.cj(gitcode)](https://atomgit.com/Cangjie-TPC/three.cj)), a 3D engine runtime written in the Cangjie programming language.
 
-> The three.cj project consumes this project's build artifacts (via CI archives `native-libs-<platform>-<arch>.zip`, packaged into its `libs/` directory); this project contains no Cangjie source code.
+> **This repository is currently a WebAssembly-only fork.** All native libraries here are built for **`wasm32-wasi`** (the only wasm target cjc supports) and are consumed by `three.cj/libs-wasm/`. Native desktop/mobile targets are no longer built from this tree.
 
 ## Project Structure
 
 ```
-cxx/
-├── bgfx.cmake/            # Rendering backend (embeds bgfx / bimg / bx and their 3rdparty deps)
-├── SDL/                   # Windowing & input (SDL3)
-├── cimgui/                # Immediate-mode UI C API (embeds Dear ImGui)
+three.cj-cxx/
+├── bgfx.cmake/            # Rendering backend (bgfx / bimg / bx + C API wrappers)
+├── cimgui/                # Immediate-mode UI C API (Dear ImGui); WASI branch in CMakeLists.txt
 ├── imgui_impl_bgfx/       # bgfx rendering backend for ImGui
 ├── JoltPhysics/           # Physics engine (joltc builds on its Jolt sources)
 ├── joltc/                 # C API wrapper for Jolt
-├── LuaJIT/                # Lua interpreter & JIT
-├── miniaudio/             # Single-header audio engine
-├── openal-soft/           # Audio (OpenAL implementation, embeds ghc_filesystem etc.)
-├── openssl/               # TLS / cryptography (embeds the full crypto/ssl tree)
-├── tracy/                 # Real-time profiler
-├── tlsbridge/             # In-house: OpenSSL threading bridge (TLS backend for httpclient4cj)
-├── build.py / clean.py    # One-shot local build/clean
-└── .github/               # CI workflows & build-group scripts (incl. collect_dist.py packaging)
+├── lua-5.5.1/             # Lua 5.5.1 source (LuaJIT replacement, wasm-compatible)
+├── miniaudio/             # Audio decoding (ma_decoder_* only)
+├── webnet/                # Host-side fetch bridge (webnet.js) for three.network.http
+├── webwindow/             # Host-side window/input/display/clipboard bridge (webwindow.js), replaces SDL3
+├── webaudio/              # Host-side audio output bridge (webaudio.js), replaces OpenAL
+├── wasi-cjcj-toolchain.cmake  # Shared CMake toolchain: cjcj clang + wasi-sysroot
+└── .github/scripts/       # Build scripts (wasi_libs_build.py, lua_wasi_build.py)
 ```
 
-## Library Inventory (including nested sub-dependencies)
+## Building
 
-> Nested sub-projects inside upstream repos (`3rdparty/`, `external/`, ...) are listed as well; versions are source snapshots at the time of writing — consult each subdirectory's version headers when upgrading.
+Two scripts produce every artifact; both write into `../three.cj/libs-wasm/`.
 
-### Rendering Backend — bgfx.cmake
+```bash
+# 1) C/C++ libraries: bgfx family, Jolt/joltc, imgui, miniaudio
+python .github/scripts/wasi_libs_build.py
 
-| Library | Version | License | Notes |
-|---|---|---|---|
-| bgfx | submodule @ `73d1585f` | BSD-2-Clause | Cross-platform rendering abstraction (Vulkan/Metal/D3D12/GLES) |
-| bx | tracks bgfx | BSD-2-Clause | Foundation library (containers/math/threads) |
-| bimg | tracks bgfx | BSD-2-Clause | Image codec framework |
-| shaderc_capi / geometryc_capi / bimg_capi | tracks bgfx.cmake | BSD-2-Clause | C API wrappers built by this project |
-| ↳ bgfx/3rdparty: glslang, spirv-tools, spirv-cross, spirv-headers, khronos, dawn, dear-imgui, directx-headers, metal-cpp, meshoptimizer, stb, cgltf, renderdoc, h264, l-smash, sdf, native_app_glue, d3d4linux, ... | per upstream | various | third-party deps embedded in bgfx |
-| ↳ bimg/3rdparty: astc-encoder, dav1d, libavif, etcpak, etc1, etcpack, libsquish, lodepng, nvtt, edtaa3, iqa, ... | per upstream | various | texture codec third-party deps |
-| ↳ bx/3rdparty: catch, ... | per upstream | MIT | test & foundation third-party deps |
+# 2) Lua 5.5.1 (compiled as C++ so C++ exceptions replace the missing setjmp)
+python .github/scripts/lua_wasi_build.py
+```
 
-### Windowing / UI / Input
+Requirements:
 
-| Library | Version | License | Notes |
-|---|---|---|---|
-| SDL (SDL3) | 3.5.0 | zlib | Windowing, events, input; embeds `external/` (LPdir etc.) |
-| cimgui | 1.92.9 | MIT | C API bindings for Dear ImGui (embeds imgui sources) |
-| imgui_impl_bgfx | tracks bgfx | MIT | ImGui rendering backend (bgfx implementation) |
+- **`D:/venv/cjcj-wasm`** — cjcj distribution with wasm support. Its
+  `third_party/llvm/bin/clang.exe` + `third_party/wasi-sysroot` are the toolchain.
+- CMake ≥ 3.16 + Ninja. CMake 4.x needs `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`
+  (already handled by the scripts).
+- cjcj-wasm ships no wasm `libclang_rt.builtins-wasm32.a`, so clang cannot link
+  executables here. The toolchain sets `CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY`
+  and everything is produced as static libraries.
 
-### Audio
+## Patches applied to upstream sources
 
-| Library | Version | License | Notes |
-|---|---|---|---|
-| openal-soft | 3.18.2 | LGPL-2.1 | OpenAL implementation (with EFX); embeds ghc_filesystem etc. |
-| miniaudio | 0.11.24 | MIT-0 | Single-header audio engine (fallback backend for `openalsoft4cj`) |
+All are `wasm32-wasi` platform adaptations and do not change native behaviour:
 
-### Physics / Scripting
+| File | Change |
+| --- | --- |
+| `bgfx.cmake/bx/include/bx/platform.h` | new `BX_PLATFORM_WASI` (`__wasi__`) |
+| `bgfx.cmake/bx/src/debug.cpp` | disable `__builtin_return_address` call stacks |
+| `bgfx.cmake/bx/src/process.cpp` | no `popen`/`pclose` on wasi |
+| `bgfx.cmake/bimg/3rdparty/nvtt/nvcore/{posh.h,nvcore.h}` | recognise wasm32 / wasi |
+| `JoltPhysics/Jolt/Core/Core.h` | `__wasi__` reuses the `JPH_PLATFORM_WASM` branch |
+| `cimgui/CMakeLists.txt` | WASI build branch (libimgui.a = cimgui + imgui_impl_bgfx) |
+| `lua-5.5.1/src/luaconf.h` | in C++ mode `LUA_API` becomes `extern "C"` so the public API keeps C names |
+| `lua-5.5.1/src/ldo.c` | in C++ exception mode `lua_longjmp.b` is a dummy `int` (no `jmp_buf` on wasi) |
 
-| Library | Version | License | Notes |
-|---|---|---|---|
-| JoltPhysics | 3.16 (JPH API 202) | MIT | Physics engine (rigid/soft bodies, vehicles, characters) |
-| joltc | tracks Jolt | MIT | C API wrapper for Jolt (consumed by `jolt4cj`) |
-| LuaJIT | 2.1 (rolling) | MIT | Lua interpreter & JIT (consumed by `luajit4cj`) |
+## Removed in this fork
 
-### Networking / Security
+`openssl/`, `tlsbridge/`, `tracy/`, `SDL/`, `openal-soft/`, the per-platform build
+scripts and CI workflows. Rationale: browser wasm has no raw sockets/TLS (HTTP goes
+through the `webnet` fetch bridge), no profiler transport, no native window system or
+audio device (window/audio go through the `webwindow` / `webaudio` host JS bridges),
+and LuaJIT was replaced by Lua 5.5.1.
 
-| Library | Version | License | Notes |
-|---|---|---|---|
-| OpenSSL | 3.6.4 | Apache-2.0 | TLS & cryptography (embeds the full crypto/ssl tree) |
-| tlsbridge (in-house) | this project | this project | OpenSSL threading/callback bridge (for `httpclient4cj`) |
+## SDL3 / OpenAL removed: window & audio are host JS imports
 
-### Profiling (in-house)
+Window, input and audio output are provided by host JS imports (same pattern as
+`webnet`) instead of SDL3 / openal-soft:
 
-| Component | Notes |
-|---|---|
-| tracy | Real-time profiler (0.14.1, BSD-3-Clause; consumed by `tracy4cj`) |
+| Capability | Host JS bridge | Engine-side implementation (`three.cj/src`) |
+| --- | --- | --- |
+| Network | `webnet/webnet.js` | `network/http/NetworkHttpWeb.cj` |
+| Window/input/display/clipboard | `webwindow/webwindow.js` | `_vendor/sdl4cj/sdl/WebWasm.cj` |
+| Audio output | `webaudio/webaudio.js` | `_vendor/openalsoft4cj/{al,alc,efx}/WebWasm.cj` |
 
-## Build Artifacts
+The engine declares the wasm variants of the `SDL_*_cj` / `al*_cj` wrappers under
+`@When[os == "WASI"]` (only the 144 SDL + 48 AL functions the engine actually calls),
+and the native wrappers are guarded with `@When[os != "WASI"]`, so call sites in
+`three.window.*` / `three.core.*` / `three.audio.*` stay untouched.
 
-CI produces `native-libs-<platform>-<arch>.zip` per platform workflow (windows/linux/macos/android/ohos/ios):
+### Why not build SDL3 / OpenAL with emscripten
 
-- **Architecture**: x86_64 / arm64-v8a
-- **Mode**: debug / release × static / shared
-- Static packages: `.a` / `.lib`; shared packages: `.so` / `.dll` / `.dylib` plus import libraries (`.dll.a` / `.lib`)
-- Local build: `python build.py` (per-platform options in each group script's help under `.github/scripts/`)
+Verified on this machine with `D:/venv/emsdk` (emcc 7.0.5): the artifacts are **not**
+interchangeable.
 
-Windows toolchain note: use the **llvm-mingw 20220906 (LLVM 15, msvcrt variant)** matching the Cangjie SDK generation — newer releases (LLVM 16+) emit C++ archives referencing `std::exception_ptr::__from_native_exception_pointer`, which is undefined when linked against the libc++ 15 bundled with the Cangjie runtime.
-
-## Licenses
-
-- This project (in-house components: joltc / tlsbridge / build scripts) is released under the **Apache-2.0** license; see the root [LICENSE](./LICENSE) for the full text.
-- Each third-party library remains under its own license listed above; full texts live in each subdirectory (for bgfx-family nested third-party deps, the declarations inside each `3rdparty/` apply).
-- Keep each library's license text intact when redistributing (the CI archives already preserve them).
+- Different libc/runtime: emscripten uses its own musl + JS syscall layer, cjc uses
+  `cjcj-wasm/third_party/wasi-sysroot`.
+- `emcc` *can* link cjc objects: a cjc wasm object + cjc `libcangjie-runtime.a` +
+  emscripten `libSDL3.a` links after shimming only two libc data symbols (`errno`,
+  `_CLOCK_MONOTONIC`).
+- **But it does not run**: `cangjie wasm32 runtime: out of memory allocating 61 bytes
+  (arena 0 bytes)` — cjc's wasm GC heap derives its arena from `__heap_base`, which
+  emscripten's dlmalloc already owns. Since `libcangjie-runtime.a` is prebuilt, this
+  cannot be fixed without rebuilding the Cangjie wasm runtime.
