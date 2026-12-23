@@ -65,9 +65,10 @@ SDL_DIR    = os.path.join(SCRIPT_DIR, "SDL")   # SDL3 源码根目录 (cxx/SDL)
 DIST_DIR   = os.path.join(SCRIPT_DIR, "dist")
 LOG_DIR    = os.path.join(DIST_DIR, "logs")
 BUILD_ROOT = os.path.join(SCRIPT_DIR, "build") # 各平台组合构建目录根
+OUTPUT_DIR = os.path.join(SCRIPT_DIR, "build", "sdl3-install")  # install 前缀根（EMSCRIPTEN 供 openal find_package；放 build/ 下避免被 openal 组清 output/ 时删除）
 PKG_PREFIX = "sdl3"                            # 打包 zip 前缀
 
-ALL_PLATFORMS = ["LINUX", "WINDOWS", "OHOS", "ANDROID", "MACOS", "IOS"]
+ALL_PLATFORMS = ["LINUX", "WINDOWS", "OHOS", "ANDROID", "MACOS", "IOS", "EMSCRIPTEN"]
 ALL_MODES     = ["debug", "release"]
 ALL_ARCHES    = ["x86_64", "arm64"]
 ALL_LIBTYPES  = ["static", "shared"]
@@ -80,6 +81,7 @@ PLATFORM_ARCHES = {
     "ANDROID": ["arm64", "x86_64"],
     "MACOS":   ["arm64", "x86_64"],
     "IOS":     ["arm64", "x86_64", "arm64-sim", "x86_64-sim"],
+    "EMSCRIPTEN": ["x86_64"],
 }
 
 # OHOS NDK 默认路径 (本机 OpenHarmony SDK)
@@ -134,6 +136,8 @@ def parse_args():
                     help="Android NDK 路径 (或环境变量 ANDROID_NDK_HOME)")
     ap.add_argument("--mingw", default=None,
                     help="mingw-w64 / llvm-mingw 工具链根目录 (或环境变量 MINGW / LLVM_MINGW)")
+    ap.add_argument("--emsdk", default=None,
+                    help="Emscripten SDK 路径 (EMSCRIPTEN 平台, 或环境变量 EMSDK)")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4,
                     help="并行编译任务数 (默认 = CPU 核数)")
     ap.add_argument("--dist", default=DIST_DIR, help="zip 与日志输出目录")
@@ -223,6 +227,20 @@ def resolve_ndk(args):
         print("  [ERROR] NDK 路径不存在: %s" % v)
         return None
     return os.path.normpath(v)
+
+
+def resolve_emsdk(args):
+    v = args.emsdk or os.environ.get("EMSDK")
+    return os.path.normpath(v) if v else None
+
+
+def probe_emsdk(emsdk):
+    """返回 emsdk 的 Emscripten CMake 工具链文件路径。"""
+    for base in (os.path.join(emsdk, "upstream", "emscripten"), emsdk):
+        tc = os.path.join(base, "cmake", "Modules", "Platform", "Emscripten.cmake")
+        if os.path.isfile(tc):
+            return tc
+    raise RuntimeError("无法在 emsdk 中找到 Emscripten.cmake: %s" % emsdk)
 
 
 # ---------------------------------------------------------------------------
@@ -368,6 +386,19 @@ def cmake_configure_args(platform, mode, arch, libtype, toolchain, host, ctx):
             "-DCMAKE_TOOLCHAIN_FILE=" + tc,
             "-DANDROID_ABI=" + ("arm64-v8a" if arch == "arm64" else "x86_64"),
             "-DANDROID_PLATFORM=android-24",
+        ]
+
+    # ---- EMSCRIPTEN: emcc 交叉 ----
+    elif platform == "EMSCRIPTEN":
+        if not ctx.get("emsdk"):
+            raise RuntimeError("EMSCRIPTEN 需要 emsdk 路径")
+        tc = probe_emsdk(ctx["emsdk"])
+        args += [
+            "-DCMAKE_TOOLCHAIN_FILE=" + tc.replace("\\", "/"),
+            # openal-soft 的 SDL3 后端需要 SDL 音频子系统（默认裁剪里是 OFF）
+            "-DSDL_AUDIO=ON",
+            "-DSDL_TESTS=OFF",
+            "-DSDL_EXAMPLES=OFF",
         ]
 
     # ---- LINUX: 本机 clang/gcc ----
@@ -549,6 +580,10 @@ def cmake_configure_args(platform, mode, arch, libtype, toolchain, host, ctx):
 # ---------------------------------------------------------------------------
 def can_build(platform, host, ctx):
     """返回 (ok, reason)"""
+    if platform == "EMSCRIPTEN":
+        if ctx.get("emsdk"):
+            return True, ""
+        return False, "缺少 Emscripten SDK 路径 (--emsdk / EMSDK)"
     if platform == "LINUX":
         if host == "LINUX":
             return True, ""
@@ -760,7 +795,7 @@ def main():
     _mw = args.mingw or os.environ.get("MINGW") or os.environ.get("LLVM_MINGW")
     if _mw and os.path.basename(os.path.normpath(_mw)).lower() == "bin":
         _mw = os.path.dirname(os.path.normpath(_mw))
-    ctx = {"ohos": None, "ndk": None, "sdl_opts": args.sdl_opt, "mingw": _mw}
+    ctx = {"ohos": None, "ndk": None, "emsdk": None, "sdl_opts": args.sdl_opt, "mingw": _mw}
     if "OHOS" in platforms:
         ctx["ohos"] = resolve_ohos_sdk(args)
         if not ctx["ohos"]:
@@ -769,6 +804,10 @@ def main():
         ctx["ndk"] = resolve_ndk(args)
         if not ctx["ndk"]:
             print("  [WARN] ANDROID 平台因缺少 NDK 路径被跳过")
+    if "EMSCRIPTEN" in platforms:
+        ctx["emsdk"] = resolve_emsdk(args)
+        if not ctx["emsdk"]:
+            print("  [WARN] EMSCRIPTEN 平台因缺少 emsdk 路径被跳过")
 
     dist_dir = os.path.abspath(args.dist)
     results = []
@@ -836,6 +875,18 @@ def main():
                             if tc != toolchains[-1]:
                                 print("  -> 回退工具链 %s ..." % toolchains[toolchains.index(tc) + 1])
                             continue
+
+                        # EMSCRIPTEN: 安装到前缀，产出 SDL3Config.cmake 供 openal-soft find_package(SDL3)
+                        if platform == "EMSCRIPTEN":
+                            stage = os.path.join(OUTPUT_DIR, "%s-%s-%s-%s"
+                                                 % (platform.lower(), arch, mode, libtype))
+                            print("  [install] SDL3 -> %s" % stage)
+                            if run([cmake, "--install", build_dir, "--prefix", stage],
+                                   SCRIPT_DIR, log=log_path) != 0:
+                                print("  [FAIL] %s/%s SDL3 install 失败, 日志: %s" % (combo, tc, log_path))
+                                if tc != toolchains[-1]:
+                                    print("  -> 回退工具链 %s ..." % toolchains[toolchains.index(tc) + 1])
+                                continue
 
                         # Package
                         if args.skip_package:

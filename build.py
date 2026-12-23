@@ -42,7 +42,7 @@ CLI_PLATFORMS = ["LINUX", "WINDOWS", "OSX", "ANDROID", "OHOS", "IOS", "EMSCRIPTE
 GROUP_PLATFORMS = {
     "bgfx":      {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS", "EMSCRIPTEN"},
     "imgui":     {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS", "EMSCRIPTEN"},
-    "sdl":       {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
+    "sdl":       {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS", "EMSCRIPTEN"},
     "openal":    {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS", "EMSCRIPTEN"},
     "jolt":      {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS", "EMSCRIPTEN"},
     "lua":       {"EMSCRIPTEN", "LINUX", "WINDOWS", "OSX"},

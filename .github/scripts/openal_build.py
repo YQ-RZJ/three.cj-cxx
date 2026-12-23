@@ -95,7 +95,7 @@ BACKENDS_PLATFORM = {
     "ANDROID":    ["OPENSL", "WAVE"],
     "OHOS":       ["OPENSL", "WAVE"],
     "BSD":        ["OSS", "SNDIO", "WAVE"],
-    "EMSCRIPTEN": ["WAVE"],
+    "EMSCRIPTEN": ["SDL3"],
     "IOS":        ["COREAUDIO", "WAVE"],
     "OSX":        ["COREAUDIO", "WAVE"],
 }
@@ -161,6 +161,9 @@ def parse_args():
                     help="HarmonyOS / OpenHarmony NDK 路径（OHOS 平台，或环境变量 OHOS_SDK）")
     ap.add_argument("--emsdk", default=None,
                     help="Emscripten SDK 路径（或环境变量 EMSDK）")
+    ap.add_argument("--sdl3-dir", default=None,
+                    help="wasm 版 SDL3 的 CMake 配置目录（含 SDL3Config.cmake；或环境变量 SDL3_DIR）。"
+                         "EMSCRIPTEN 走 SDL3 后端时必需，可先跑 sdl_build.py --platforms EMSCRIPTEN")
     ap.add_argument("--mingw", default=None,
                     help="mingw-w64 工具链目录（Windows 主机上 mingw 回退 / 非 Windows 主机交叉编译 WINDOWS 时用）")
     ap.add_argument("--android-api", type=int, default=24,
@@ -273,6 +276,29 @@ def resolve_emsdk(args):
         print("  [ERROR] Emscripten SDK 路径不存在: %s" % v)
         return None
     return os.path.normpath(v)
+
+
+def resolve_sdl3_dir(args):
+    """解析 wasm 版 SDL3 的 CMake 配置目录（供 openal-soft find_package(SDL3)）。
+    顺序：--sdl3-dir > 环境变量 SDL3_DIR > cxx/output/sdl3/* 自动探测。
+    返回含 SDL3Config.cmake 的目录，找不到返回 None。"""
+    roots = []
+    v = args.sdl3_dir or os.environ.get("SDL3_DIR")
+    if v:
+        roots.append(os.path.normpath(v))
+    for auto_root in (os.path.join(SCRIPT_DIR, "build", "sdl3-install"),
+                      os.path.join(SCRIPT_DIR, "output", "sdl3")):
+        if os.path.isdir(auto_root):
+            for name in sorted(os.listdir(auto_root), reverse=True):
+                roots.append(os.path.join(auto_root, name))
+            roots.append(auto_root)
+    for r in roots:
+        for sub in ("", os.path.join("lib", "cmake", "SDL3"),
+                    os.path.join("lib64", "cmake", "SDL3")):
+            c = os.path.join(r, sub) if sub else r
+            if os.path.isfile(os.path.join(c, "SDL3Config.cmake")):
+                return c.replace("\\", "/")
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -628,6 +654,13 @@ def toolchain_cfg(platform, arch, toolchain, host, ctx, args):
     elif platform == "EMSCRIPTEN":
         tc_file = probe_emsdk(ctx["emsdk"])
         cfg += ["-DCMAKE_TOOLCHAIN_FILE=" + tc_file]
+        # 方案 B：EMSCRIPTEN 走 SDL3 后端（实时音频 + 保留 EFX）。
+        # 需要先有 wasm 版 SDL3 的 CMake 配置（sdl_build.py --platforms EMSCRIPTEN）。
+        sdl3_dir = ctx.get("sdl3_dir")
+        if not sdl3_dir:
+            raise RuntimeError("EMSCRIPTEN 需要 wasm 版 SDL3（--sdl3-dir / SDL3_DIR / "
+                               "先跑 sdl_build.py --platforms EMSCRIPTEN）")
+        cfg += ["-DSDL3_DIR=" + sdl3_dir, "-DALSOFT_REQUIRE_SDL3=ON"]
 
     elif platform == "LINUX":
         # CI-PATCH: arm64 组合在 x86_64 Linux runner 上必须交叉编译——
@@ -1016,7 +1049,7 @@ def main():
 
     # 预解析各平台所需 SDK（命令行 > 环境变量 > 交互询问）
     vs_gen = detect_vs_generator()
-    ctx = {"ndk": None, "ohos": None, "emsdk": None, "mingw": args.mingw,
+    ctx = {"ndk": None, "ohos": None, "emsdk": None, "sdl3_dir": None, "mingw": args.mingw,
            "vs_generator": vs_gen,
            "vs_generators": probe_vs_generators(cmake)}
     if vs_gen:
@@ -1033,6 +1066,9 @@ def main():
         ctx["emsdk"] = resolve_emsdk(args)
         if not ctx["emsdk"]:
             print("  [WARN] EMSCRIPTEN 平台因缺少 emsdk 路径被跳过")
+        ctx["sdl3_dir"] = resolve_sdl3_dir(args)
+        if not ctx["sdl3_dir"]:
+            print("  [WARN] 未找到 wasm 版 SDL3（--sdl3-dir / SDL3_DIR / 先跑 sdl_build.py --platforms EMSCRIPTEN）")
 
     dist_dir = os.path.abspath(args.dist)
     results = []   # (name, ok, note)
