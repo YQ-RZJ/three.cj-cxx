@@ -21,11 +21,11 @@ on:
       groups:
         description: "组清单（按序，留空则按全量组顺序）"
         required: false
-        default: "bgfx,sdl,imgui,httpclient,jolt,luajit,openal,tracy"
+        default: "bgfx,sdl,imgui,httpclient,jolt,lua,openal,tracy"
       libs:
         description: "库清单（按序，留空=全部库）"
         required: false
-        default: "bx,bimg,bimg_capi,bgfx,geometryc_capi,shaderc_capi,sdl,cimgui,openssl,tlsbridge,openal,miniaudio,jolt,luajit,tracy"
+        default: "bx,bimg,bimg_capi,bgfx,geometryc_capi,shaderc_capi,sdl,cimgui,openssl,tlsbridge,openal,miniaudio,jolt,lua,tracy"
       cjcj-toolchain-url:
         description: >-
           cjcj 工具链 tar.gz（darwin-arm64 宿主 + ios 交叉目标，clang/LLD

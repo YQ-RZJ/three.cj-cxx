@@ -32,20 +32,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))            # cxx/
 SCRIPTS = os.path.join(HERE, ".github", "scripts")
 
 # 组 → 收编脚本（与 .github/scripts 对齐）
-GROUPS = ["bgfx", "imgui", "sdl", "openal", "jolt", "luajit",
+GROUPS = ["bgfx", "imgui", "sdl", "openal", "jolt", "lua",
           "httpclient", "tracy"]
 
 # CLI 暴露的平台（组内 BSD/EMSCRIPTEN 未暴露，如需手动调用各组脚本）
-CLI_PLATFORMS = ["LINUX", "WINDOWS", "OSX", "ANDROID", "OHOS", "IOS"]
+CLI_PLATFORMS = ["LINUX", "WINDOWS", "OSX", "ANDROID", "OHOS", "IOS", "EMSCRIPTEN"]
 
 # 组 → 支持的平台（自各 build.py 的 ALL_PLATFORMS 归并，已折算别名）
 GROUP_PLATFORMS = {
-    "bgfx":      {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
-    "imgui":     {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
+    "bgfx":      {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS", "EMSCRIPTEN"},
+    "imgui":     {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS", "EMSCRIPTEN"},
     "sdl":       {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
-    "openal":    {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
-    "jolt":      {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
-    "luajit":    {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
+    "openal":    {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS", "EMSCRIPTEN"},
+    "jolt":      {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS", "EMSCRIPTEN"},
+    "lua":       {"EMSCRIPTEN", "LINUX", "WINDOWS", "OSX"},
     "httpclient":{"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
     "tracy":     {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
 }
@@ -93,6 +93,8 @@ def run_group(group: str, plat: str, arch: str, args, log_dir: str) -> bool:
         cmd += ["--ohos-sdk", os.path.abspath(args.ohos_sdk)]
     if args.mingw and "--mingw" in sup:
         cmd += ["--mingw", os.path.abspath(args.mingw)]
+    if getattr(args, "emsdk", None) and "--emsdk" in sup:
+        cmd += ["--emsdk", os.path.abspath(args.emsdk)]
     if "--android-api" in sup:
         cmd += ["--android-api", str(args.android_api)]
 
@@ -143,6 +145,8 @@ def main():
                     help="OHOS SDK native 目录，如 D:/OpenHarmony/23/native（OHOS 平台）")
     ap.add_argument("--mingw", default=None,
                     help="mingw-w64 / llvm-mingw 根目录（Windows arm64 交叉用）")
+    ap.add_argument("--emsdk", default=None,
+                    help="Emscripten SDK 根目录（EMSCRIPTEN 平台）")
     ap.add_argument("--android-api", type=int, default=24, help="Android API level")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4,
                     help="并行编译任务数")
