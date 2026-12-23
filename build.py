@@ -47,7 +47,7 @@ GROUP_PLATFORMS = {
     "jolt":      {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS", "EMSCRIPTEN"},
     "lua":       {"EMSCRIPTEN", "LINUX", "WINDOWS", "OSX"},
     "httpclient":{"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
-    "tracy":     {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
+    "tracy":     {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS", "EMSCRIPTEN"},
 }
 
 # 平台别名：统一 CLI 名 → 组脚本实际接受名

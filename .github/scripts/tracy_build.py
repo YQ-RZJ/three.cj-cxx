@@ -83,7 +83,7 @@ TRACY_INC  = TRACY_PUB                                            # -I 路径
 OUTPUT_DIR = os.path.join(SCRIPT_DIR, "output")
 DIST_DIR   = os.path.join(SCRIPT_DIR, "dist")
 
-ALL_PLATFORMS = ["WINDOWS", "LINUX", "ANDROID", "OHOS", "IOS", "OSX"]
+ALL_PLATFORMS = ["WINDOWS", "LINUX", "ANDROID", "OHOS", "IOS", "OSX", "EMSCRIPTEN"]
 ALL_MODES     = ["release", "debug"]
 ALL_ARCHES    = ["x86_64", "arm64"]
 
@@ -179,6 +179,8 @@ def parse_args():
                     help="HarmonyOS / OpenHarmony NDK 路径（OHOS 平台，或环境变量 OHOS_SDK）")
     ap.add_argument("--mingw", default=None,
                     help="mingw-w64 / llvm-mingw 工具链目录（也可用环境变量 MINGW / LLVM_MINGW）")
+    ap.add_argument("--emsdk", default=None,
+                    help="Emscripten SDK 路径（EMSCRIPTEN 平台，或环境变量 EMSDK）")
     ap.add_argument("--toolchain", default=None, choices=["mingw", "msvc"],
                     help="Windows 工具链选择（默认 mingw 优先，与 cjc 的 lld mingw ABI 匹配；msvc 产物仅供独立 C++ 场景）")
     ap.add_argument("--android-api", type=int, default=24,
@@ -250,6 +252,27 @@ def normalize_mingw_dir(v):
 def resolve_mingw(args):
     v = args.mingw or os.environ.get("MINGW") or os.environ.get("LLVM_MINGW")
     return normalize_mingw_dir(v)
+
+
+def resolve_emsdk(args):
+    v = args.emsdk or os.environ.get("EMSDK")
+    return os.path.normpath(v) if v else None
+
+
+def probe_emsdk(emsdk):
+    """返回 (em++, emar)。兼容新版 emsdk 的 .exe 包装器。"""
+    suffixes = [".exe", ".bat", ""] if is_windows() else ["", ".exe"]
+    for base in (os.path.join(emsdk, "upstream", "emscripten"), emsdk):
+        for s in suffixes:
+            emxx = os.path.join(base, "em++" + s)
+            if not os.path.exists(emxx):
+                continue
+            for ar_name in ("emar", "llvm-ar"):
+                ar = os.path.join(base, ar_name + s)
+                if os.path.exists(ar):
+                    return emxx, ar
+            return emxx, None
+    raise RuntimeError("无法在 emsdk 中找到 em++/emar: %s" % emsdk)
 
 
 # ---------------------------------------------------------------------------
@@ -412,6 +435,10 @@ def ohos_clang(arch, sdk):
 # 可编译性判定
 # ---------------------------------------------------------------------------
 def can_build(platform, host, ctx):
+    if platform == "EMSCRIPTEN":
+        if ctx.get("emsdk"):
+            return True, ""
+        return False, "缺少 Emscripten SDK 路径（--emsdk / EMSDK）"
     if platform == "WINDOWS":
         if host == "WINDOWS":
             if probe_msvc("x86_64") or probe_msvc("arm64") or \
@@ -457,6 +484,15 @@ def compile_cmd(platform, mode, arch, ctx, args):
     优化/调试参数由调用方（build_one）按 mode 追加，统一在各平台分支末尾处理。"""
     common_defs = ["-DTRACY_ENABLE=1", "-DTRACY_FIBERS=1", "-DTRACY_DELAYED_INIT=1"]
     opt = ["-O2", "-DNDEBUG"] if mode == "release" else ["-O0", "-g"]
+
+    if platform == "EMSCRIPTEN":
+        emxx, emar = probe_emsdk(ctx["emsdk"])
+        # Tracy 客户端有 worker 线程 → -pthread（最终链接需 SharedArrayBuffer + COOP/COEP）。
+        # wasm 不启用 TRACY_FIBERS（无平台上下文切换）；自动内存/系统采样/GPU 计时等
+        # 能力本就不可用（见指南 §5.2）。
+        wasm_defs = ["-DTRACY_ENABLE=1", "-DTRACY_DELAYED_INIT=1"]
+        flags = ["-std=c++17", "-fno-omit-frame-pointer", "-pthread"]
+        return [emxx] + flags + opt + wasm_defs, emar, False
 
     if platform == "WINDOWS":
         # 工具链选择：默认 mingw（与 cjc 的 lld mingw ABI 匹配，CRT 符号天然互补）；
@@ -831,6 +867,7 @@ def main():
     ctx = {
         "ndk": None,
         "ohos": None,
+        "emsdk": None,
         "mingw": resolve_mingw(args),
     }
 
@@ -859,6 +896,10 @@ def main():
         ctx["ohos"] = resolve_ohos_sdk(args)
         if not ctx["ohos"]:
             print("  [WARN] OHOS 平台因缺少 OHOS SDK 路径被跳过")
+    if "EMSCRIPTEN" in platforms:
+        ctx["emsdk"] = resolve_emsdk(args)
+        if not ctx["emsdk"]:
+            print("  [WARN] EMSCRIPTEN 平台因缺少 emsdk 路径被跳过")
 
     dist_dir = os.path.abspath(args.dist)
     results = []   # (name, status, note)
@@ -875,6 +916,12 @@ def main():
         for mode in modes:
             for arch in arches:
                 for libtype in libtypes:
+                    if platform == "EMSCRIPTEN" and arch != "x86_64":
+                        print("  [skip] EMSCRIPTEN 仅产出 wasm32（忽略架构 %s）" % arch)
+                        continue
+                    if platform == "EMSCRIPTEN" and libtype == "shared":
+                        print("  [skip] EMSCRIPTEN 暂不产出 shared")
+                        continue
                     combo_name = "tracy4cj-%s-%s-%s-%s" % (platform.lower(), arch, mode, libtype)
                     print("\n----- 组合 %s -----" % combo_name)
                     log_path = os.path.join(dist_dir, "logs", combo_name + ".log")
