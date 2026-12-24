@@ -2,7 +2,7 @@
 
 **three.cj-cxx** is the native dependency layer of [three.cj(github)](https://github.com/YQ-RZJ/three.cj) ([three.cj(gitcode)](https://atomgit.com/Cangjie-TPC/three.cj)), a 3D engine runtime written in the Cangjie programming language.
 
-> **This repository is currently a WebAssembly-only fork.** All native libraries here are built for **`wasm32-wasi`** (the only wasm target cjc supports) and are consumed by `three.cj/libs-wasm/`. Native desktop/mobile targets are no longer built from this tree.
+> **This repository is currently a WebAssembly-only fork.** All native libraries here are built for **`wasm32-wasi`** (the only wasm target cjc supports) and collected in this repository's `dist/`. A published or synchronized copy is placed in `three.cj/libs-wasm/` for engine compilation; both locations coexist. Native desktop/mobile targets are no longer built from this tree.
 
 ## Project Structure
 
@@ -18,13 +18,17 @@ three.cj-cxx/
 ├── webnet/                # Host-side fetch bridge (webnet.js) for three.network.http
 ├── webwindow/             # Host-side window/input/display/clipboard bridge (webwindow.js), replaces SDL3
 ├── webaudio/              # Host-side audio output bridge (webaudio.js), replaces OpenAL
+├── webgl/                 # WebGL2 host bridge, WASI GL forwarding layer and bgfx context
+├── wasm-std/              # Missing WASI std packages: std.net / std.regex / collection.concurrent
 ├── wasi-cjcj-toolchain.cmake  # Shared CMake toolchain: cjcj clang + wasi-sysroot
-└── .github/scripts/       # Build scripts (wasi_libs_build.py, lua_wasi_build.py)
+└── .github/scripts/       # Build scripts (wasi_libs_build.py, lua_wasi_build.py, std_wasi_build.py)
 ```
 
 ## Building
 
-Two scripts produce every artifact; both write into `../three.cj/libs-wasm/`.
+Four scripts produce every artifact; native and WebGL runtime outputs go into
+this repository's `dist/`, while `webgl/generated/` only keeps generated C++
+intermediate sources.
 
 ```bash
 # 1) C/C++ libraries: bgfx family, Jolt/joltc, imgui, miniaudio
@@ -32,6 +36,12 @@ python .github/scripts/wasi_libs_build.py
 
 # 2) Lua 5.5.1 (compiled as C++ so C++ exceptions replace the missing setjmp)
 python .github/scripts/lua_wasi_build.py
+
+# 3) WASI std adapters: std.net / std.regex / collection.concurrent
+python .github/scripts/std_wasi_build.py
+
+# 4) WebGL2 JS imports and the WASI GL forwarding layer
+python webgl/webgl_build.py
 ```
 
 Requirements:
@@ -43,6 +53,24 @@ Requirements:
 - cjcj-wasm ships no wasm `libclang_rt.builtins-wasm32.a`, so clang cannot link
   executables here. The toolchain sets `CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY`
   and everything is produced as static libraries.
+
+### WASI std adapter boundaries
+
+`wasm-std/` now owns the sources that previously lived under
+`three/platform/wasm/std`:
+
+- `std.regex` is a real capability: the Cangjie package links the
+  `three_regex_*` C ABI implemented by `wasm-std/three_regex.cpp` and
+  `std::regex`.
+- `std.net` is an explicit degradation stub. Browser WASI has no raw TCP/UDP;
+  DNS, server listen and UDP send/receive throw. Browser networking remains in
+  `webnet`, with WebSocket/WebRTC to be added at the engine network layer.
+- `std.collection.concurrent` is a mutex-backed compatibility implementation;
+  in the single-thread WASI build it has no real cross-system-thread semantics.
+
+`three/scripts/build_wasm_std.py` has been removed; std builds happen only in
+this repository. `three.cj` still compiles against its own `libs-wasm/`, which
+is populated from this repository's `dist/`.
 
 ## Patches applied to upstream sources
 

@@ -19,7 +19,7 @@ lua_wasi_build.py —— 用 cjcj-wasm 自带 clang + wasi-sysroot 产出 wasm32
   仓颉 FFI 可按 C 名字链接。
 
 产物：
-  <three.cj>/libs-wasm/liblua.a   （wasm32-wasi 静态库，C 链接 API）
+  three.cj-cxx-hub/dist/liblua.a   （wasm32-wasi 静态库，C 链接 API）
 用法：
   python .github/scripts/lua_wasi_build.py
   python .github/scripts/lua_wasi_build.py --threads     # wasm32-wasi-threads 变体
@@ -31,8 +31,9 @@ import sys
 
 SCRIPT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # three.cj-cxx
 LUA_SRC = os.path.join(SCRIPT_DIR, "lua-5.5.1", "src")
+COMPAT_SRC = os.path.join(SCRIPT_DIR, "lua-compat", "lua_compat.cpp")
 DEFAULT_WASM_HOME = r"D:\venv\cjcj-wasm"
-DEFAULT_OUT = os.path.join(os.path.dirname(SCRIPT_DIR), "three.cj", "libs-wasm")
+DEFAULT_OUT = os.path.join(SCRIPT_DIR, "dist")
 EXCLUDE = {"lua.c", "luac.c", "onelua.c"}
 
 
@@ -48,7 +49,7 @@ def main() -> int:
     cc = os.path.join(args.wasm_home, "third_party", "llvm", "bin", "clang.exe")
     ar = os.path.join(args.wasm_home, "third_party", "llvm", "bin", "llvm-ar.exe")
     sysroot = os.path.join(args.wasm_home, "third_party", "wasi-sysroot")
-    for p in (cc, ar, sysroot, LUA_SRC):
+    for p in (cc, ar, sysroot, LUA_SRC, COMPAT_SRC):
         if not os.path.exists(p):
             print(f"missing: {p}")
             return 2
@@ -58,6 +59,7 @@ def main() -> int:
 
     cflags = [
         f"--target={triple}", f"--sysroot={sysroot}",
+        f"-I{LUA_SRC}",
         "-x", "c++", "-std=c++17", "-fexceptions", "-fno-rtti",
         "-O2", "-DNDEBUG",
         # wasi-libc 缺信号/进程时钟/临时名支持，用 wasi 提供的仿真库（链接期需 -lwasi-emulated-*）
@@ -77,6 +79,15 @@ def main() -> int:
             print(f"FAILED {name}\n{r.stderr[:600]}")
         else:
             objs.append(obj)
+
+    compat_obj = os.path.join(args.objdir, "lua_compat.o")
+    r = subprocess.run([cc, *cflags, "-c", COMPAT_SRC, "-o", compat_obj],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        failed.append("lua_compat.cpp")
+        print(f"FAILED lua_compat.cpp\n{r.stderr[:1200]}")
+    else:
+        objs.append(compat_obj)
 
     lib = os.path.join(args.out, "liblua.a")
     if os.path.exists(lib):

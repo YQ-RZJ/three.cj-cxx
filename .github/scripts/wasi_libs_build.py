@@ -4,7 +4,7 @@
 three.cj-cxx 的 wasm32-wasi 原生库构建脚本
 ==========================================
 
-产出（全部为 wasm32-wasi 静态库，输出到 three.cj/libs-wasm/）：
+产出（全部为 wasm32-wasi 静态库，输出到本仓库 dist/）：
   libbgfx.a libbx.a libbimg.a libbimg_decode.a libbimg_encode.a
   libbimg_capi.a libgeometryc_capi.a libshaderc_capi.a   ← bgfx.cmake 单工程
   libJolt.a libjoltc.a                                   ← JoltPhysics + joltc
@@ -33,7 +33,7 @@ three.cj-cxx 的 wasm32-wasi 原生库构建脚本
 用法：
   python .github/scripts/wasi_libs_build.py                 # 构建全部可产出库
   python .github/scripts/wasi_libs_build.py --libs bgfx,jolt
-  python .github/scripts/wasi_libs_build.py --out H:/workspace/project/three/three.cj/libs-wasm
+  python .github/scripts/wasi_libs_build.py --out H:/workspace/project/three.cj-cxx-hub/dist
 """
 
 import argparse
@@ -51,7 +51,7 @@ except AttributeError:
 # 脚本位于 <cxx>/.github/scripts/ 下，cxx 根为 dirname x3
 CXX_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_CJCJ_WASM = r"D:\venv\cjcj-wasm"
-DEFAULT_OUT = os.path.join(os.path.dirname(CXX_ROOT), "three.cj", "libs-wasm")
+DEFAULT_OUT = os.path.join(CXX_ROOT, "dist")
 TOOLCHAIN = os.path.join(CXX_ROOT, "wasi-cjcj-toolchain.cmake")
 BUILD_ROOT = os.path.join(CXX_ROOT, "build")
 
@@ -239,7 +239,8 @@ def main():
     print("  three.cj-cxx wasm32-wasi 库构建")
     print("  源码根: %s" % CXX_ROOT)
     print("  工具链: %s" % TOOLCHAIN)
-    print("  产物到: %s" % args.out)    print("=" * 60)
+    print("  产物到: %s" % args.out)
+    print("=" * 60)
 
     results = []
     for name in wanted:

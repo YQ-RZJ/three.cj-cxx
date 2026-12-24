@@ -1646,7 +1646,7 @@ namespace bgfx { namespace gl
 		return err;
 	}
 
-#if BX_PLATFORM_EMSCRIPTEN
+#if BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_WASI
 	static bool isTextureFormatValidPerSpec(
 		  TextureFormat::Enum _format
 		, bool _srgb
@@ -1787,7 +1787,7 @@ namespace bgfx { namespace gl
 		, GLsizei _dim = 16
 		)
 	{
-#if BX_PLATFORM_EMSCRIPTEN
+#if BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_WASI
 		// On web platform read the validity of textures based on the available GL context and extensions
 		// to avoid developer unfriendly console error noise that would come from probing.
 		BX_UNUSED(_array, _dim);
@@ -1891,7 +1891,7 @@ namespace bgfx { namespace gl
 		return 0 == err;
 	}
 
-#if BX_PLATFORM_EMSCRIPTEN
+#if BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_WASI
 	static bool isFramebufferFormatValidPerSpec(
 		  TextureFormat::Enum _format
 		, bool _srgb
