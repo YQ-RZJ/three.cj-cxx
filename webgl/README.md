@@ -7,16 +7,18 @@ context. Generated files are reproducible with `webgl_build.py`.
 ## Host ABI
 
 `webgl.js` exports `createWebglRuntime(options)`; it returns an import object
-and a `bindMemory(memory, malloc, free)` callback. The import object contains:
+and a `bindMemory(memory, malloc, free)` callback. The three allocator
+arguments must come from the Cangjie wasm module; a host can export them as
+`three_host_malloc` / `three_host_free` wrappers over its libc allocator.
+The import object contains:
 
 ```text
 three_webgl_create_context(width, height) -> i32
 three_webgl_destroy_context(id) -> i32
 three_webgl_make_current(id) -> i32
-three_webgl_get_width(id) -> i32
-three_webgl_get_height(id) -> i32
-three_webgl_swap_buffers(id) -> i32
-three_webgl_get_error(id) -> i32
+three_webgl_resize_context(id, width, height) -> i32
+three_webgl_get_current_context() -> i32
+three_webgl_enable_extension(id, namePtr) -> i32
 ```
 
 The context is created from a `<canvas>` using `webgl2`. The generated
@@ -25,6 +27,16 @@ allocator are rebound to the Cangjie module after instantiation. In the
 single-thread WASI model `make_current` and `swap_buffers` stay on the browser
 thread, and the browser presents the canvas when control returns from
 `requestAnimationFrame`.
+
+The wasm-side entry must be a reactor rather than a blocking desktop loop:
+export a boot function and a per-frame function, and drive the latter from
+`requestAnimationFrame`. `test/windows/base/web/` contains a working host that
+does this for the colored-cube demo.
+
+`webgl_context_wasi.cpp` also exports `three_host_call_ctors()`, which calls
+wasm-ld's `__wasm_call_ctors` directly. A browser host should use it instead of
+`_start` so Cangjie package constructors run without entering the
+command-style `main` / `__wasm_call_dtors` shutdown sequence.
 
 ## bgfx integration
 

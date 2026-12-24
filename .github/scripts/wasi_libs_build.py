@@ -51,6 +51,8 @@ except AttributeError:
 # 脚本位于 <cxx>/.github/scripts/ 下，cxx 根为 dirname x3
 CXX_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_CJCJ_WASM = r"D:\venv\cjcj-wasm"
+if not os.path.isdir(DEFAULT_CJCJ_WASM) and os.path.isdir(r"C:\venv\cjcj-wasm"):
+    DEFAULT_CJCJ_WASM = r"C:\venv\cjcj-wasm"
 DEFAULT_OUT = os.path.join(CXX_ROOT, "dist")
 TOOLCHAIN = os.path.join(CXX_ROOT, "wasi-cjcj-toolchain.cmake")
 BUILD_ROOT = os.path.join(CXX_ROOT, "build")
@@ -62,7 +64,7 @@ CMAKE_POLICY = "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
 
 
 def find_cmake():
-    for cand in (r"D:\venv\CMake\bin\cmake.exe", "cmake"):
+    for cand in (r"D:\venv\CMake\bin\cmake.exe", r"C:\venv\CMake\bin\cmake.exe", "cmake"):
         if os.path.sep not in cand or os.path.isfile(cand):
             try:
                 subprocess.run([cand, "--version"], capture_output=True, check=True)
@@ -93,8 +95,12 @@ def cmake_configure(cmake, src, build, extra):
     return run(cmd)
 
 
-def cmake_build(cmake, build, jobs):
-    return run([cmake, "--build", build, "--parallel", str(jobs)])
+def cmake_build(cmake, build, jobs, targets=None):
+    cmd = [cmake, "--build", build, "--parallel", str(jobs)]
+    if targets:
+        cmd.append("--target")
+        cmd.extend(targets)
+    return run(cmd)
 
 
 def copy_libs(files, out_dir):
@@ -112,14 +118,32 @@ def build_bgfx(cmake, jobs, out_dir):
     src = os.path.join(CXX_ROOT, "bgfx.cmake")
     build = os.path.join(BUILD_ROOT, "wasm-bgfx")
     extra = [
-        "-DBGFX_BUILD_TOOLS=OFF",
+        # Single-threaded WASI: bgfx must not start its own render thread.
+        "-DBGFX_CONFIG_MULTITHREADED=OFF",
+        "-DBGFX_BUILD_TOOLS=ON",
+        # shaderc_capi still needs glslang / spirv-opt / spirv-cross targets:
+        # CMake only creates them under BGFX_BUILD_TOOLS_SHADER, and
+        # shaderc_capi merges those archives into itself for WASI.
+        "-DBGFX_BUILD_TOOLS_SHADER=ON",
+        "-DBGFX_BUILD_TOOLS_SHADER_WGSL=OFF",
+        "-DBGFX_BUILD_TOOLS_GEOMETRY=OFF",
+        "-DBGFX_BUILD_TOOLS_TEXTURE=OFF",
+        "-DBGFX_BUILD_TOOLS_BIN2C=OFF",
         "-DBGFX_BUILD_EXAMPLES=OFF",
         "-DBGFX_BUILD_TESTS=OFF",
         "-DBGFX_INSTALL=OFF",
     ]
     if cmake_configure(cmake, src, build, extra) != 0:
         return False
-    if cmake_build(cmake, build, jobs) != 0:
+    # Build only the library targets. With BGFX_BUILD_TOOLS_SHADER=ON CMake also
+    # defines the shaderc executable, which cannot be linked for wasm32-wasi
+    # (no libclang_rt.builtins-wasm32.a); shaderc_capi pulls the glslang /
+    # spirv-opt / spirv-cross targets itself.
+    lib_targets = [
+        "bgfx", "bx", "bimg", "bimg_decode", "bimg_encode",
+        "bimg_capi", "geometryc_capi", "shaderc_capi",
+    ]
+    if cmake_build(cmake, build, jobs, lib_targets) != 0:
         return False
     copy_libs([os.path.join(build, "cmake", "bgfx", "libbgfx.a"),
                os.path.join(build, "cmake", "bx", "libbx.a"),
