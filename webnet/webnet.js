@@ -66,7 +66,10 @@ export function createWebnetImports(memory, wasiExports) {
     const u8 = new Uint8Array(memory.buffer);
     let end = ptr;
     while (end < u8.length && u8[end] !== 0) end++;
-    return TEXT_DECODER.decode(u8.subarray(ptr, end));
+    // 共享内存视图不能直接传给 TextDecoder.decode，先拷贝到非共享缓冲。
+    const copy = new Uint8Array(end - ptr);
+    copy.set(u8.subarray(ptr, end));
+    return TEXT_DECODER.decode(copy);
   }
 
   /** 把字符串写进 wasm 堆，返回指针（调用方负责 free） */

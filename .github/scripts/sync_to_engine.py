@@ -8,10 +8,11 @@ that compile-time location. It does not copy the generated WebGL JS/WASM,
 which the browser host loads directly from dist/.
 
 Layout rules:
-  dist/*.a                    -> three/libs-wasm/       (except std shims)
-  dist/libstd.*.a             -> three/libs-wasm/stdshim/
-  dist/libthree_regex.a       -> three/libs-wasm/stdshim/
-  dist/std.*.cjo              -> three/libs-wasm/stdshim/
+  dist/*.a                    -> three/libs-wasm/
+
+WASI std (std.regex / std.collection.concurrent) is provided by cjcj-wasm;
+only std.net still has an engine-side compile stub in three/libs-wasm/stdshim/,
+which this script does not touch.
 """
 
 import argparse
@@ -47,19 +48,15 @@ def main():
 
     dist = os.path.abspath(args.dist)
     engine_libs = os.path.abspath(args.engine_libs)
-    stdshim = os.path.join(engine_libs, "stdshim")
     if not os.path.isdir(engine_libs):
         print("[ERROR] engine libs-wasm directory not found: " + engine_libs)
         return 2
-    os.makedirs(stdshim, exist_ok=True)
 
     for name in sorted(os.listdir(dist)):
         src = os.path.join(dist, name)
         if not os.path.isfile(src):
             continue
-        if name.startswith("libstd.") or name == "libthree_regex.a" or name.startswith("std.") and name.endswith(".cjo"):
-            copy_file(src, stdshim, args.dry_run)
-        elif name.endswith(".a"):
+        if name.endswith(".a"):
             copy_file(src, engine_libs, args.dry_run)
 
     print("[OK] dist synchronized into " + engine_libs)

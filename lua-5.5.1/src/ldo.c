@@ -79,7 +79,21 @@ typedef struct lua_longjmp {
 */
 #if !defined(LUAI_THROW)				/* { */
 
-#if defined(__cplusplus) && !defined(LUA_USE_LONGJMP)	/* { */
+#if defined(__cplusplus) && defined(__wasi__) && !defined(LUA_USE_LONGJMP)	/* { */
+
+/* three.cj wasm 补丁：cjcj-wasm 的 wasi-sysroot 既没有 setjmp.h，也未编入
+   C++ 异常运行时（libc++abi 无 __cxa_allocate_exception/__cxa_throw），
+   因此 wasi 下不能使用 throw/catch 做错误跳转。这里退化为直接调用：
+   Lua 报错将终止当前执行（不保留 pcall 恢复能力），仅保证产物可链接。*/
+#include <stdlib.h>
+#define LUAI_THROW(L,c)		((void)(L), (void)(c), abort())
+
+static void LUAI_TRY (lua_State *L, lua_longjmp *c, Pfunc f, void *ud) {
+  (void)c;
+  f(L, ud);  /* call function protected */
+}
+
+#elif defined(__cplusplus) && !defined(LUA_USE_LONGJMP)	/* { */
 
 /* C++ exceptions */
 #define LUAI_THROW(L,c)		throw(c)

@@ -19,14 +19,13 @@ three.cj-cxx/
 ├── webwindow/             # 宿主侧窗口/输入/显示/剪贴板桥（webwindow.js），替代 SDL3
 ├── webaudio/              # 宿主侧音频输出桥（webaudio.js），替代 OpenAL
 ├── webgl/                 # WebGL2 宿主桥、WASI GL 转发层与 bgfx 上下文
-├── wasm-std/              # WASI 缺失 std 包：std.net / std.regex / collection.concurrent
 ├── wasi-cjcj-toolchain.cmake  # 共享 CMake 工具链：cjcj 的 clang + wasi-sysroot
-└── .github/scripts/       # 构建脚本（wasi_libs_build.py、lua_wasi_build.py、std_wasi_build.py）
+└── .github/scripts/       # 构建脚本（wasi_libs_build.py、lua_wasi_build.py、sync_to_engine.py）
 ```
 
 ## 构建
 
-四个脚本覆盖全部产物，输出目录都是本仓库 `dist/`；WebGL 运行时的 JS/WASM 也放入 `dist/`，`webgl/generated/` 只保留生成的 C++ 中间源。
+三个脚本覆盖全部产物，输出目录都是本仓库 `dist/`；WebGL 运行时的 JS/WASM 也放入 `dist/`，`webgl/generated/` 只保留生成的 C++ 中间源。
 
 ```bash
 # 1) C/C++ 库：bgfx 系、Jolt/joltc、imgui、miniaudio
@@ -35,10 +34,7 @@ python .github/scripts/wasi_libs_build.py
 # 2) Lua 5.5.1（按 C++ 编译，用 C++ 异常替代 wasi 缺失的 setjmp）
 python .github/scripts/lua_wasi_build.py
 
-# 3) WASI std 适配包：std.net / std.regex / collection.concurrent
-python .github/scripts/std_wasi_build.py
-
-# 4) WebGL2 JS 导入模块与 WASI GL 转发层
+# 3) WebGL2 JS 导入模块与 WASI GL 转发层
 python webgl/webgl_build.py
 ```
 
@@ -51,18 +47,15 @@ python webgl/webgl_build.py
 - cjcj-wasm 未随包提供 wasm 版 `libclang_rt.builtins-wasm32.a`，clang 无法链接可执行
   文件；工具链设了 `CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY`，产物统一为静态库。
 
-### WASI std 适配的边界
+### WASI std
 
-`wasm-std/` 现在承载原先位于 `three/platform/wasm/std` 的适配源码：
+本仓库不再提供 WASI std 包（`wasm-std/` 已移除）。cjcj-wasm 工具链现在自带
+wasm32-wasi 的 `std.regex`、`std.collection.concurrent` 等标准库，`three.cj` 直接
+使用工具链自带 std 编译。
 
-- `std.regex` 是实际能力，Cangjie 包通过 `three_regex_*` 链接 `wasm-std/three_regex.cpp`
-  的 `std::regex` 实现。
-- `std.net` 是**显式降级桩**：浏览器没有裸 TCP/UDP，DNS、服务端监听和 UDP 收发都会
-  抛错。浏览器的网络能力应继续走 `webnet`，后续再补 WebSocket/WebRTC。
-- `std.collection.concurrent` 是互斥锁保护的兼容实现；WASI 单线程构建下没有真正的
-  跨系统线程并发语义。
-
-`three/scripts/build_wasm_std.py` 已删除；std 构建只在本仓库执行。`three.cj` 编译仍读取自己的 `libs-wasm/`，该目录由本仓库 `dist/` 发布或复制得到。
+仅剩 `std.net` 仍是缺口：cjcj-wasm 的 wasm32-wasi std 没有该包，而引擎有少量文件
+无条件 import。引擎继续使用 `three/libs-wasm/stdshim/` 里已有的预编译降级桩
+（`std.net.cjo` + `libstd.net.a`），浏览器真实网络走 `webnet`。
 
 ## 对上游源码打的补丁
 

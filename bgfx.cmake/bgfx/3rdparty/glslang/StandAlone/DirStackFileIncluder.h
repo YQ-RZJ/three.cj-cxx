@@ -38,7 +38,12 @@
 
 #include <vector>
 #include <string>
+#if !defined(_LIBCPP_HAS_NO_FILESYSTEM)
 #include <fstream>
+#else
+// three.cj wasm 补丁：wasi-sysroot 的 libc++ 未提供 <fstream>，改用 C stdio 读 include 文件。
+#include <cstdio>
+#endif
 #include <algorithm>
 #include <set>
 
@@ -119,12 +124,23 @@ protected:
         for (auto it = localDirectoryStack.rbegin(); it != localDirectoryStack.rend(); ++it) {
             std::string path = *it + '/' + headerName;
             std::replace(path.begin(), path.end(), '\\', '/');
+#if defined(_LIBCPP_HAS_NO_FILESYSTEM)
+            FILE* file = fopen(path.c_str(), "rb");
+            if (file) {
+                fseek(file, 0, SEEK_END);
+                long length = ftell(file);
+                localDirectoryStack.push_back(getDirectory(path));
+                includedFiles.insert(path);
+                return newIncludeResult(path, file, (int)length);
+            }
+#else
             std::ifstream file(path, std::ios_base::binary | std::ios_base::ate);
             if (file) {
                 localDirectoryStack.push_back(getDirectory(path));
                 includedFiles.insert(path);
                 return newIncludeResult(path, file, (int)file.tellg());
             }
+#endif
         }
 
         return nullptr;
@@ -137,16 +153,38 @@ protected:
         for (auto it = externalDirectoryList.begin(); it != externalDirectoryList.end(); ++it) {
             std::string path = *it + '/' + headerName;
             std::replace(path.begin(), path.end(), '\\', '/');
+#if defined(_LIBCPP_HAS_NO_FILESYSTEM)
+            FILE* file = fopen(path.c_str(), "rb");
+            if (file) {
+                fseek(file, 0, SEEK_END);
+                long length = ftell(file);
+                localDirectoryStack.push_back(getDirectory(path));
+                includedFiles.insert(path);
+                return newIncludeResult(path, file, (int)length);
+            }
+#else
             std::ifstream file(path, std::ios_base::binary | std::ios_base::ate);
             if (file) {
                 localDirectoryStack.push_back(getDirectory(path));
                 includedFiles.insert(path);
                 return newIncludeResult(path, file, (int)file.tellg());
             }
+#endif
         }
         return nullptr;
     }
 
+#if defined(_LIBCPP_HAS_NO_FILESYSTEM)
+    // Do actual reading of the file, filling in a new include result.
+    virtual IncludeResult* newIncludeResult(const std::string& path, FILE* file, int length) const
+    {
+        char* content = new tUserDataElement [length];
+        fseek(file, 0, SEEK_SET);
+        size_t read = fread(content, 1, (size_t)length, file);
+        fclose(file);
+        return new IncludeResult(path, content, (int)read, content);
+    }
+#else
     // Do actual reading of the file, filling in a new include result.
     virtual IncludeResult* newIncludeResult(const std::string& path, std::ifstream& file, int length) const
     {
@@ -155,6 +193,7 @@ protected:
         file.read(content, length);
         return new IncludeResult(path, content, length, content);
     }
+#endif
 
     // If no path markers, return current working directory.
     // Otherwise, strip file name and return path leading up to it.

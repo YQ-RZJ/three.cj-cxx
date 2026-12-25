@@ -65,7 +65,9 @@ namespace spv {
 // Build-time generated includes
 #include "glslang/build_info.h"
 
+#if !defined(_LIBCPP_HAS_NO_FILESYSTEM)
 #include <fstream>
+#endif
 #include <iomanip>
 #include <list>
 #include <map>
@@ -12806,6 +12808,13 @@ int GetSpirvGeneratorVersion()
 // Write SPIR-V out to a binary file
 bool OutputSpvBin(const std::vector<unsigned int>& spirv, const char* baseName)
 {
+#if defined(_LIBCPP_HAS_NO_FILESYSTEM)
+    // three.cj wasm 补丁：wasi-sysroot 的 libc++ 未提供 <fstream>（无文件系统 API）。
+    // 该函数仅被离线工具使用，wasm 侧无调用方，保留签名并报错返回。
+    (void)spirv;
+    printf("ERROR: Failed to open file: %s\n", baseName);
+    return false;
+#else
     std::ofstream out;
     out.open(baseName, std::ios::binary | std::ios::out);
     if (out.fail()) {
@@ -12818,11 +12827,18 @@ bool OutputSpvBin(const std::vector<unsigned int>& spirv, const char* baseName)
     }
     out.close();
     return true;
+#endif
 }
 
 // Write SPIR-V out to a text file with 32-bit hexadecimal words
 bool OutputSpvHex(const std::vector<unsigned int>& spirv, const char* baseName, const char* varName)
 {
+#if defined(_LIBCPP_HAS_NO_FILESYSTEM)
+    (void)spirv;
+    (void)varName;
+    printf("ERROR: Failed to open file: %s\n", baseName);
+    return false;
+#else
     std::ofstream out;
     out.open(baseName, std::ios::binary | std::ios::out);
     if (out.fail()) {
@@ -12855,6 +12871,7 @@ bool OutputSpvHex(const std::vector<unsigned int>& spirv, const char* baseName, 
     }
     out.close();
     return true;
+#endif
 }
 
 //

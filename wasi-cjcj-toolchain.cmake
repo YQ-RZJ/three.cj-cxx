@@ -19,7 +19,7 @@
 # 用法（一般由 .github/scripts/wasi_libs_build.py 驱动）：
 #   cmake -G Ninja -S <project> -B <build> \
 #     -DCMAKE_TOOLCHAIN_FILE=<cxx>/wasi-cjcj-toolchain.cmake \
-#     -DCJCJ_WASM_HOME=D:/venv/cjcj-wasm \
+#     -DCJCJ_WASM_HOME=<cjcj-wasm> \
 #     -DWASI_THREADS=ON   # 可选，使用 wasm32-wasi-threads
 #     -DCMAKE_BUILD_TYPE=Release
 
@@ -27,7 +27,8 @@ if(NOT DEFINED CJCJ_WASM_HOME)
   if(DEFINED ENV{CJCJ_WASM_HOME})
     set(CJCJ_WASM_HOME "$ENV{CJCJ_WASM_HOME}")
   else()
-    set(CJCJ_WASM_HOME "D:/venv/cjcj-wasm")
+    message(FATAL_ERROR
+      "CJCJ_WASM_HOME 未设置：请通过 -DCJCJ_WASM_HOME=<cjcj-wasm> 或环境变量 CJCJ_WASM_HOME 指定")
   endif()
 endif()
 
@@ -78,8 +79,13 @@ set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 
+# cjcj-wasm 的 wasi-sysroot 里 libc++abi 未编入 C++ 异常运行时
+# （无 __cxa_allocate_exception / __cxa_throw），因此 C++ 库统一关闭异常；
+# 否则链接产物会残留无法解析的 env 导入，导致浏览器实例化失败。
+set(CMAKE_CXX_FLAGS_INIT "-fno-exceptions")
+
 # wasi 下线程需要 threads 变体；由调用方决定是否加 -pthread
 if(WASI_THREADS)
   set(CMAKE_C_FLAGS_INIT   "-pthread")
-  set(CMAKE_CXX_FLAGS_INIT "-pthread")
+  set(CMAKE_CXX_FLAGS_INIT "${CMAKE_CXX_FLAGS_INIT} -pthread")
 endif()

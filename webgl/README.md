@@ -23,20 +23,29 @@ three_webgl_enable_extension(id, namePtr) -> i32
 
 The context is created from a `<canvas>` using `webgl2`. The generated
 Emscripten GL module supplies the 144 `emscripten_gl*` imports; its memory and
-allocator are rebound to the Cangjie module after instantiation. In the
-single-thread WASI model `make_current` and `swap_buffers` stay on the browser
-thread, and the browser presents the canvas when control returns from
-`requestAnimationFrame`.
+allocator are rebound to the Cangjie module after instantiation. The Cangjie
+module is built with `--wasm-threads` and imports shared memory (`env.memory`),
+so the page must be cross-origin isolated (COOP `same-origin` + COEP
+`require-corp`). `make_current` and `swap_buffers` stay on the browser thread,
+and the browser presents the canvas when control returns from
+`requestAnimationFrame`. Because the GL module decodes strings from shared
+memory, `webgl_build.py` copies shared views before `TextDecoder.decode`.
 
 The wasm-side entry must be a reactor rather than a blocking desktop loop:
 export a boot function and a per-frame function, and drive the latter from
 `requestAnimationFrame`. `test/windows/base/web/` contains a working host that
-does this for the colored-cube demo.
+does this for the colored-cube demo. The base project also passes
+`-z stack-size=8388608 --max-memory=134217728` because glslang shader
+compilation needs a large stack and headroom beyond the default 32 MB cap.
 
-`webgl_context_wasi.cpp` also exports `three_host_call_ctors()`, which calls
-wasm-ld's `__wasm_call_ctors` directly. A browser host should use it instead of
-`_start` so Cangjie package constructors run without entering the
-command-style `main` / `__wasm_call_dtors` shutdown sequence.
+`webgl_context_wasi.cpp` also exports `three_host_call_ctors()`, which runs the
+reactor startup sequence (`__wasm_call_ctors`, `CJ_MRT_CjRuntimeInit`,
+`CJ_MRT_PreInitializePackage`). A browser host should use it instead of
+`_start`, then call the exported Cangjie root package initializer (`_CGP...`,
+e.g. `_CGP9threeTestiiHv` in the base demo) once so package initialization runs
+without entering the command-style `main` / `__wasm_call_dtors` shutdown
+sequence. `cjpm` link options reject `$`, so `cj_entry$` itself cannot be
+exported through `cjpm.toml`.
 
 ## bgfx integration
 
@@ -45,12 +54,13 @@ GL forwarding layer (`generated/gl_wrappers.cpp`), and the process-address
 map (`generated/gl_proc.cpp`). `BgfxCommandExecutor` uses an inline path under
 WASI instead of an `SThread`.
 
-Build the bridge with:
+Build the bridge with (tool paths are supplied externally; the script contains
+no machine-specific absolute paths):
 
 ```bash
-python webgl/webgl_build.py
+python webgl/webgl_build.py --cjcj-wasm <cjcj-wasm> --emsdk <emsdk>
 ```
 
 The resulting `libwebgl_glue.a` and the other native libraries are collected
-in `three.cj-cxx-hub/dist/`; a published or synchronized copy is placed in
+in `three.cj-cxx/dist/`; a published or synchronized copy is placed in
 `three.cj/libs-wasm/` for engine compilation.

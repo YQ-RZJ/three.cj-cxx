@@ -19,6 +19,13 @@ three.cj-cxx 的 wasm32-wasi 原生库构建脚本
   syscall 层）与 cjc 产物不兼容，混链必然冲突。故这里统一用
   cjcj-wasm/third_party/llvm/bin/clang.exe + wasi-sysroot。
 
+线程模型：
+  全部静态库按 wasm32-wasi-threads 变体编译（-DWASI_THREADS=ON，clang
+  --target=wasm32-wasi-threads -pthread），链接时配合 cjpm --wasm-threads，
+  使用 wasi-sysroot/lib/wasm32-wasi-threads 里的 pthread / std::mutex 实现。
+  cjcj-wasm 的 wasi-sysroot 里非 threads 变体没有 pthread 与 mutex.cpp.o，
+  混用会在最终链接残留 env.pthread_* / std::__2::mutex 未解析导入。
+
 已打的上游补丁（均为 wasm32-wasi 平台适配，原生构建不受影响）：
   - bgfx.cmake/bx/include/bx/platform.h : 新增 BX_PLATFORM_WASI（__wasi__）
   - bgfx.cmake/bx/src/debug.cpp         : wasi 下禁用 __builtin_return_address 调用栈
@@ -26,14 +33,25 @@ three.cj-cxx 的 wasm32-wasi 原生库构建脚本
   - bgfx.cmake/bimg/3rdparty/nvtt/nvcore/{posh.h,nvcore.h} : 识别 wasm32/wasi
   - JoltPhysics/Jolt/Core/Core.h        : __wasi__ 复用 JPH_PLATFORM_WASM 分支
   - cimgui/CMakeLists.txt               : 新增 WASI 分支（见下）
+  - bgfx.cmake/bgfx/3rdparty/glslang/glslang/Include/InfoSink.h :
+      _LIBCPP_HAS_NO_FILESYSTEM 下不启用 std::filesystem
+  - bgfx.cmake/bgfx/3rdparty/glslang/SPIRV/GlslangToSpv.cpp :
+      wasi 下 ofstream 输出分支降级为报错
+  - bgfx.cmake/bgfx/3rdparty/glslang/StandAlone/DirStackFileIncluder.h :
+      wasi 下用 FILE* 读取 include 文件
+  - bgfx.cmake/bgfx/3rdparty/glslang/glslang/OSDependent/Unix/ossource.cpp :
+      __wasi__ 下不引入 sys/resource.h（无 getrusage）
+  - bgfx.cmake/bgfx/3rdparty/glslang 与 bx/bimg 等 C++ 库统一 -fno-exceptions：
+      cjcj-wasm 的 libc++abi 无 __cxa_allocate_exception / __cxa_throw
 
 已删除的源码树：openssl / tlsbridge / tracy / SDL / openal-soft（wasm 下不可用，
 引擎侧分别改走浏览器 fetch 桥 / 无 TLS 栈 / 无剖析 / 宿主 JS 提供的窗口与音频）。
 
 用法：
-  python .github/scripts/wasi_libs_build.py                 # 构建全部可产出库
-  python .github/scripts/wasi_libs_build.py --libs bgfx,jolt
-  python .github/scripts/wasi_libs_build.py --out H:/workspace/project/three.cj-cxx-hub/dist
+  python .github/scripts/wasi_libs_build.py --cjcj-wasm <cjcj-wasm>          # 构建全部可产出库
+  python .github/scripts/wasi_libs_build.py --cjcj-wasm <cjcj-wasm> --libs bgfx,jolt
+  python .github/scripts/wasi_libs_build.py --cjcj-wasm <cjcj-wasm> --out <dist>
+  也可设环境变量 CJCJ_WASM_HOME 后省略 --cjcj-wasm；脚本不含任何本机绝对路径。
 """
 
 import argparse
@@ -50,9 +68,8 @@ except AttributeError:
 
 # 脚本位于 <cxx>/.github/scripts/ 下，cxx 根为 dirname x3
 CXX_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DEFAULT_CJCJ_WASM = r"D:\venv\cjcj-wasm"
-if not os.path.isdir(DEFAULT_CJCJ_WASM) and os.path.isdir(r"C:\venv\cjcj-wasm"):
-    DEFAULT_CJCJ_WASM = r"C:\venv\cjcj-wasm"
+# 仅来自外部参数/环境变量，脚本不含本机绝对路径
+DEFAULT_CJCJ_WASM = os.environ.get("CJCJ_WASM_HOME", "")
 DEFAULT_OUT = os.path.join(CXX_ROOT, "dist")
 TOOLCHAIN = os.path.join(CXX_ROOT, "wasi-cjcj-toolchain.cmake")
 BUILD_ROOT = os.path.join(CXX_ROOT, "build")
@@ -64,14 +81,14 @@ CMAKE_POLICY = "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
 
 
 def find_cmake():
-    for cand in (r"D:\venv\CMake\bin\cmake.exe", r"C:\venv\CMake\bin\cmake.exe", "cmake"):
-        if os.path.sep not in cand or os.path.isfile(cand):
-            try:
-                subprocess.run([cand, "--version"], capture_output=True, check=True)
-                return cand
-            except (OSError, subprocess.CalledProcessError):
-                continue
-    sys.exit("[ERROR] 未找到可用的 cmake")
+    cand = os.environ.get("CMAKE") or shutil.which("cmake")
+    if cand:
+        try:
+            subprocess.run([cand, "--version"], capture_output=True, check=True)
+            return cand
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    sys.exit("[ERROR] 未找到可用的 cmake：请将 cmake 加入 PATH 或设置环境变量 CMAKE")
 
 
 def fwd(p):
@@ -90,6 +107,11 @@ def cmake_configure(cmake, src, build, extra):
            "-DCMAKE_TOOLCHAIN_FILE=" + fwd(TOOLCHAIN),
            "-DCMAKE_BUILD_TYPE=Release",
            CMAKE_POLICY,
+           # cjcj-wasm 的 wasi-sysroot 缺 C++ 异常运行时，显式关闭异常，
+           # 也保证已有构建目录在参数变化后全量重编
+           "-DCMAKE_CXX_FLAGS=-fno-exceptions",
+           # 与引擎侧 cjpm --wasm-threads 配套：使用 wasm32-wasi-threads 变体
+           "-DWASI_THREADS=ON",
            "-DCJCJ_WASM_HOME=" + fwd(os.environ.get("CJCJ_WASM_HOME", DEFAULT_CJCJ_WASM))]
     cmd += extra
     return run(cmd)
@@ -243,10 +265,14 @@ def main():
     ap.add_argument("--libs", default=",".join(ALL_LIBS),
                     help="逗号分隔：%s（默认全部）" % ",".join(ALL_LIBS))
     ap.add_argument("--out", default=DEFAULT_OUT, help="wasm 产物输出目录")
-    ap.add_argument("--cjcj-wasm", default=DEFAULT_CJCJ_WASM, help="cjcj wasm 发行版根目录")
+    ap.add_argument("--cjcj-wasm", default=DEFAULT_CJCJ_WASM,
+                    help="cjcj wasm 发行版根目录（默认取环境变量 CJCJ_WASM_HOME）")
     ap.add_argument("-j", "--jobs", type=int, default=8, help="并行编译任务数")
     args = ap.parse_args()
 
+    if not args.cjcj_wasm:
+        sys.exit("[ERROR] 未指定 cjcj wasm 发行版目录：请用 --cjcj-wasm <dir> "
+                 "或设置环境变量 CJCJ_WASM_HOME")
     if not os.path.isdir(args.cjcj_wasm):
         sys.exit("[ERROR] 未找到 cjcj wasm 发行版：%s" % args.cjcj_wasm)
     if not os.path.isfile(TOOLCHAIN):

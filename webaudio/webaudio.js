@@ -88,7 +88,10 @@ function createWebaudioImports(memory, options) {
     const u8 = new Uint8Array(memory.buffer);
     let end = ptr;
     while (u8[end] !== 0) end++;
-    return new TextDecoder().decode(u8.subarray(ptr, end));
+    // 共享内存视图不能直接传给 TextDecoder.decode，先拷贝到非共享缓冲。
+    const copy = new Uint8Array(end - ptr);
+    copy.set(u8.subarray(ptr, end));
+    return new TextDecoder().decode(copy);
   }
 
   function audio() {
@@ -501,3 +504,5 @@ function createWebaudioImports(memory, options) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { createWebaudioImports, AL, AL_STATE };
 }
+
+export { createWebaudioImports, AL, AL_STATE };

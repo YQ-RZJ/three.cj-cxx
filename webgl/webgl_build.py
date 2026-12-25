@@ -23,8 +23,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 CXX_ROOT = ROOT.parent
-DEFAULT_CJCJ = Path(r"C:\venv\cjcj-wasm")
-DEFAULT_EMSDK = Path(r"C:\venv\emsdk")
+# 工具链目录仅来自外部参数/环境变量，脚本不含任何本机绝对路径
+DEFAULT_CJCJ = os.environ.get("CJCJ_WASM_HOME", "")
+DEFAULT_EMSDK = os.environ.get("EMSDK") or os.environ.get("EMSDK_HOME") or ""
 
 
 def run(cmd: list[str], cwd: Path) -> int:
@@ -35,10 +36,19 @@ def run(cmd: list[str], cwd: Path) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Build three.cj WASI WebGL2 bridge")
     ap.add_argument("--dist", default=str(CXX_ROOT / "dist"))
-    ap.add_argument("--cjcj-wasm", default=str(DEFAULT_CJCJ))
-    ap.add_argument("--emsdk", default=str(DEFAULT_EMSDK))
+    ap.add_argument("--cjcj-wasm", default=DEFAULT_CJCJ,
+                    help="cjcj-wasm 安装根目录（默认取环境变量 CJCJ_WASM_HOME）")
+    ap.add_argument("--emsdk", default=DEFAULT_EMSDK,
+                    help="emsdk 安装根目录（默认取环境变量 EMSDK / EMSDK_HOME）")
     ap.add_argument("--skip-js", action="store_true")
     args = ap.parse_args()
+
+    if not args.cjcj_wasm:
+        print("[ERROR] 未指定 cjcj-wasm 目录：请用 --cjcj-wasm <dir> 或设置 CJCJ_WASM_HOME")
+        return 2
+    if not args.emsdk:
+        print("[ERROR] 未指定 emsdk 目录：请用 --emsdk <dir> 或设置 EMSDK / EMSDK_HOME")
+        return 2
 
     dist_dir = Path(args.dist).resolve()
     cjcj = Path(args.cjcj_wasm)
@@ -46,10 +56,6 @@ def main() -> int:
     generated = ROOT / "generated"
     generated.mkdir(parents=True, exist_ok=True)
     dist_dir.mkdir(parents=True, exist_ok=True)
-
-    rc = run([sys.executable, ROOT / "gen_gl_bridge.py", "--out-dir", generated], ROOT)
-    if rc != 0:
-        return rc
 
     clang = cjcj / "third_party" / "llvm" / "bin" / "clang.exe"
     ar = cjcj / "third_party" / "llvm" / "bin" / "llvm-ar.exe"
@@ -60,6 +66,14 @@ def main() -> int:
         if not path.exists():
             print(f"[ERROR] missing {path}")
             return 2
+
+    rc = run([
+        sys.executable, ROOT / "gen_gl_bridge.py",
+        "--out-dir", generated,
+        "--webgl-include", em_include / "webgl",
+    ], ROOT)
+    if rc != 0:
+        return rc
 
     wrappers = generated / "gl_wrappers.cpp"
     names = sorted(set(re.findall(r"\bemscripten_(gl\w+)", wrappers.read_text(encoding="utf-8"))))
@@ -94,6 +108,19 @@ def main() -> int:
             return rc
 
         text = js_module.read_text(encoding="utf-8")
+        # 宿主 wasm 使用共享内存（--wasm-threads），Emscripten 生成的
+        # UTF8ArrayToString 会把 SharedArrayBuffer 视图直接交给
+        # TextDecoder.decode，浏览器会抛 TypeError；改为先拷贝到非共享缓冲。
+        decode_expr = "UTF8Decoder.decode(heapOrArray.subarray(idx, endPtr))"
+        if decode_expr not in text:
+            print("[ERROR] cannot find TextDecoder call in generated JS")
+            return 3
+        text = text.replace(
+            decode_expr,
+            "UTF8Decoder.decode(heapOrArray.buffer instanceof SharedArrayBuffer "
+            "? new Uint8Array(heapOrArray.subarray(idx, endPtr)) "
+            ": heapOrArray.subarray(idx, endPtr))",
+        )
         marker = "  return Module;"
         pos = text.rfind(marker)
         if pos < 0:
@@ -114,14 +141,29 @@ def main() -> int:
     build_dir = CXX_ROOT / "build" / "wasm-webgl"
     build_dir.mkdir(parents=True, exist_ok=True)
     objects: list[str] = []
-    for src in (wrappers, generated / "gl_proc.cpp", ROOT / "webgl_context_wasi.cpp"):
+    # imgui_impl_web.cpp：wasm32-wasi 的 ImGui 平台后端（替代 imgui_impl_sdl3），
+    # 需与 cimgui 的 wasi 构建保持相同的宏与头文件路径。
+    cimgui = CXX_ROOT / "cimgui"
+    extra_flags = {
+        "imgui_impl_web": [
+            "-std=c++20",
+            "-I", cimgui, "-I", cimgui / "imgui",
+            "-DIMGUI_DISABLE_MULTI_VIEWPORTS",
+            "-DCIMGUI_VARGS0",
+            "-DIMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS",
+        ],
+    }
+    for src in (wrappers, generated / "gl_proc.cpp",
+                ROOT / "webgl_context_wasi.cpp", ROOT / "imgui_impl_web.cpp"):
         obj = build_dir / (src.stem + ".o")
         rc = run([
-            clang, "--target=wasm32-wasi", f"--sysroot={sysroot}",
+            clang, "--target=wasm32-wasi-threads", "-pthread",
+            f"--sysroot={sysroot}",
             "-I", em_include, "-I", ROOT,
             "-Wno-nullability-completeness", "-Wno-shift-op-parentheses",
             "-Wno-return-type",
             "-std=c++17", "-O2", "-c", src, "-o", obj,
+            *extra_flags.get(src.stem, []),
         ], CXX_ROOT)
         if rc != 0:
             return rc

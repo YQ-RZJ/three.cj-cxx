@@ -42,12 +42,16 @@ def main() -> int:
     root = Path(__file__).resolve().parent
     ap = argparse.ArgumentParser(description="Generate WASI GL bridge sources")
     ap.add_argument("--glimports", default=str(root.parent / "bgfx.cmake" / "bgfx" / "src" / "glimports.h"))
-    ap.add_argument("--webgl-include", default=os.environ.get(
-        "EMSDK_WEBGL_INCLUDE",
-        r"C:\venv\emsdk\upstream\emscripten\cache\sysroot\include\webgl",
-    ))
+    ap.add_argument("--webgl-include", default=os.environ.get("EMSDK_WEBGL_INCLUDE"),
+                    help="emscripten sysroot 的 webgl 头文件目录"
+                         "（默认取环境变量 EMSDK_WEBGL_INCLUDE；脚本不含本机绝对路径）")
     ap.add_argument("--out-dir", default=str(root / "generated"))
     args = ap.parse_args()
+
+    if not args.webgl_include:
+        print("[ERROR] 未指定 webgl 头文件目录：请用 --webgl-include <dir> "
+              "或设置环境变量 EMSDK_WEBGL_INCLUDE")
+        return 2
 
     glimports = Path(args.glimports)
     out_dir = Path(args.out_dir)

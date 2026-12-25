@@ -149,7 +149,10 @@ function readCString(memory, ptr) {
   const bytes = new Uint8Array(memory.buffer);
   let end = ptr;
   while (end < bytes.length && bytes[end] !== 0) end++;
-  return new TextDecoder().decode(bytes.subarray(ptr, end));
+  // 共享内存视图不能直接传给 TextDecoder.decode，先拷贝到非共享缓冲。
+  const copy = new Uint8Array(end - ptr);
+  copy.set(bytes.subarray(ptr, end));
+  return new TextDecoder().decode(copy);
 }
 
 export {
