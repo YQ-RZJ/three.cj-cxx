@@ -84,9 +84,12 @@ export function createWebnetImports(memory, wasiExports) {
   function syncRequest(url, method, headersText, bodyBytes, timeoutMs) {
     const xhr = new XMLHttpRequest();
     xhr.open(method || "GET", url, false);
+    // Chromium forbids responseType on synchronous XHR. x-user-defined keeps
+    // every response byte in the 0..255 character range so it can be restored
+    // losslessly for audio/image/zip bodies.
+    xhr.overrideMimeType("text/plain; charset=x-user-defined");
     if (timeoutMs > 0) {
       // 同步 XHR 不支持 timeout 属性，只能依赖宿主/浏览器默认超时
-      xhr.timeout = timeoutMs;
     }
     for (const line of headersText.split("\n")) {
       if (!line) continue;
@@ -104,7 +107,11 @@ export function createWebnetImports(memory, wasiExports) {
         headers += line.slice(0, idx).trim() + "\t" + line.slice(idx + 1).trim() + "\n";
       }
     }
-    const respBody = xhr.response ? new Uint8Array(xhr.response) : new Uint8Array(0);
+    const respText = xhr.responseText || "";
+    const respBody = new Uint8Array(respText.length);
+    for (let i = 0; i < respText.length; i++) {
+      respBody[i] = respText.charCodeAt(i) & 0xff;
+    }
     return { status: xhr.status, headers, body: respBody };
   }
 
@@ -118,6 +125,7 @@ export function createWebnetImports(memory, wasiExports) {
     try {
       result = syncRequest(url, method, headersText, body, timeoutMs);
     } catch (e) {
+      console.error("webnet: request failed", url, e);
       // 网络错误 / CORS / 中止：只填 error 字段
       writeResult(outPtr, 0, 1, null, null);
       return 1;

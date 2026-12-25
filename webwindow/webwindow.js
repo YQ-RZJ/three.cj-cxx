@@ -162,6 +162,7 @@ function createWebwindowImports(memory, options) {
   const opts = options || {};
   const dv = () => new DataView(memory.buffer);
   const encoder = new TextEncoder();
+  const manageCanvasStyle = opts.manageCanvasStyle !== false;
 
   let nextId = 1;
   const windows = new Map(); // id -> { canvas, title, w, h, x, y, flags, visible, opacity, cursor, ... }
@@ -216,6 +217,7 @@ function createWebwindowImports(memory, options) {
   }
 
   function applyStyle(w) {
+    if (!manageCanvasStyle) return;
     const c = w.canvas;
     if (!c || !c.style) return;
     c.style.position = "absolute";
@@ -236,7 +238,18 @@ function createWebwindowImports(memory, options) {
 
     const rel = (e) => {
       const r = c.getBoundingClientRect ? c.getBoundingClientRect() : { left: 0, top: 0 };
-      return { x: e.clientX - r.left, y: e.clientY - r.top };
+      // The canvas backing size is the logical ImGui size, while CSS may
+      // scale it to fit the viewport. Convert CSS pixels to backing pixels.
+      const rectW = r.width || c.clientWidth || w.w || 1;
+      const rectH = r.height || c.clientHeight || w.h || 1;
+      const scaleX = c.width / rectW;
+      const scaleY = c.height / rectH;
+      return {
+        x: (e.clientX - r.left) * scaleX,
+        y: (e.clientY - r.top) * scaleY,
+        scaleX,
+        scaleY,
+      };
     };
 
     c.addEventListener("keydown", (e) => {
@@ -268,7 +281,9 @@ function createWebwindowImports(memory, options) {
       last = p;
       if (w.relativeMouse && w.canvas.requestPointerLock) {
         // 相对模式：浏览器只给 movementX/Y
-        push({ kind: KIND.MOUSE_MOTION, windowId: w.id, i1: e.buttons, f1: p.x, f2: p.y, f3: e.movementX || dx, f4: e.movementY || dy });
+        const mdx = e.movementX === undefined ? dx : e.movementX * p.scaleX;
+        const mdy = e.movementY === undefined ? dy : e.movementY * p.scaleY;
+        push({ kind: KIND.MOUSE_MOTION, windowId: w.id, i1: e.buttons, f1: p.x, f2: p.y, f3: mdx, f4: mdy });
       } else {
         push({ kind: KIND.MOUSE_MOTION, windowId: w.id, i1: e.buttons, f1: p.x, f2: p.y, f3: dx, f4: dy });
       }
@@ -448,7 +463,10 @@ function createWebwindowImports(memory, options) {
       case WCMD.HIDE_CURSOR: cursorVisible = false; break;
       case WCMD.DESTROY: {
         if (w.resizeObserver) w.resizeObserver.disconnect();
-        if (w.canvas.parentNode) w.canvas.parentNode.removeChild(w.canvas);
+        // A supplied host canvas is owned by the page/runtime; destroying a
+        // logical SDL window must not detach it from the DOM. The same canvas
+        // is reused by sequential declarative Window tests.
+        if (!opts.canvas && w.canvas.parentNode) w.canvas.parentNode.removeChild(w.canvas);
         windows.delete(w.id);
         push({ kind: KIND.WINDOW_DESTROYED, windowId: w.id });
         return 1;

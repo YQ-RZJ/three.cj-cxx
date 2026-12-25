@@ -57,11 +57,10 @@ removed). The cjcj-wasm toolchain now provides `std.regex`,
 `std.collection.concurrent` and the rest of the wasm32-wasi std directly, so
 `three.cj` compiles against the toolchain's own std.
 
-The only remaining gap is `std.net`: cjcj-wasm still has no wasm32-wasi
-`std.net`, and the engine imports it unconditionally in a few files. The engine
-keeps using the prebuilt compile-only stub already in
-`three/libs-wasm/stdshim/` (`std.net.cjo` + `libstd.net.a`); real browser
-networking goes through `webnet`.
+`std.net` is provided by this repository's WASI build: `dist/libstd.net.a` (and
+the matching `std.net.cjo`) is synchronized into `three/libs-wasm/`. The engine
+links the real `three/libs-wasm/libstd.net.a`; `stdshim/` only keeps the `.cjo`
+compile interface. Real browser networking goes through `webnet`.
 
 ## Patches applied to upstream sources
 

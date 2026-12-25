@@ -10,9 +10,10 @@ which the browser host loads directly from dist/.
 Layout rules:
   dist/*.a                    -> three/libs-wasm/
 
-WASI std (std.regex / std.collection.concurrent) is provided by cjcj-wasm;
-only std.net still has an engine-side compile stub in three/libs-wasm/stdshim/,
-which this script does not touch.
+WASI std (std.regex / std.collection.concurrent) is provided by cjcj-wasm.
+std.net is part of dist/ as a real archive; this script copies it to the engine
+along with the other cxx libraries. The engine's stdshim/ directory only keeps
+the matching std.net.cjo compile interface.
 """
 
 import argparse

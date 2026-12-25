@@ -127,6 +127,8 @@ function createWebaudioImports(memory, options) {
       bufferId: 0,
       state: AL_STATE.INITIAL,
       nodes: [],       // 已排程的 BufferSourceNode
+      gains: [],
+      panners: [],
       startTime: 0,
       processed: 0,
     };
@@ -138,10 +140,24 @@ function createWebaudioImports(memory, options) {
       node.positionX.value = s.position[0];
       node.positionY.value = s.position[1];
       node.positionZ.value = s.position[2];
+    } else if (node.setPosition) {
+      node.setPosition(s.position[0], s.position[1], s.position[2]);
+    }
+    if (node.orientationX) {
+      node.orientationX.value = s.direction[0];
+      node.orientationY.value = s.direction[1];
+      node.orientationZ.value = s.direction[2];
+    } else if (node.setOrientation) {
+      node.setOrientation(s.direction[0], s.direction[1], s.direction[2]);
     }
     node.refDistance = s.referenceDistance;
     node.rolloffFactor = s.rolloff;
     node.maxDistance = s.maxDistance;
+  }
+
+  function updateSpatialNodes(s) {
+    for (const panner of s.panners) applySpatial(s, panner);
+    for (const gain of s.gains) gain.gain.value = s.gain;
   }
 
   function stopSource(s) {
@@ -173,6 +189,7 @@ function createWebaudioImports(memory, options) {
       node.loop = s.loop && all.length === 1;
       const g = c.createGain();
       g.gain.value = s.gain;
+      s.gains.push(g);
       const panner = c.createPanner ? c.createPanner() : null;
       if (panner) {
         panner.panningModel = "HRTF";
@@ -181,6 +198,7 @@ function createWebaudioImports(memory, options) {
           node.connect(g);
           g.connect(c.destination);
         } else {
+          s.panners.push(panner);
           applySpatial(s, panner);
           node.connect(panner);
           panner.connect(g);
@@ -197,6 +215,10 @@ function createWebaudioImports(memory, options) {
         s.processed += 1;
         const i = s.nodes.indexOf(node);
         if (i >= 0) s.nodes.splice(i, 1);
+        const gi = s.gains.indexOf(g);
+        if (gi >= 0) s.gains.splice(gi, 1);
+        const pi = s.panners.indexOf(panner);
+        if (pi >= 0) s.panners.splice(pi, 1);
         if (s.nodes.length === 0 && s.state === AL_STATE.PLAYING) s.state = AL_STATE.STOPPED;
       };
     }
@@ -292,14 +314,18 @@ function createWebaudioImports(memory, options) {
     const frames = Math.floor(total / (channels * bytesPerSample));
     if (frames <= 0) return 0;
     const ab = c.createBuffer(channels, frames, Number(samplerate) || c.sampleRate);
-    for (let ch = 0; ch < channels; ch++) {
-      const out = ab.getChannelData(ch);
-      if (bytesPerSample === 2) {
-        const i16 = new Int16Array(memory.buffer, dataPtr + ch * 2, frames);
-        for (let i = 0; i < frames; i++) out[i] = i16[i] / 32768;
-      } else {
-        const u8 = new Uint8Array(memory.buffer, dataPtr + ch, frames);
-        for (let i = 0; i < frames; i++) out[i] = (u8[i] - 128) / 128;
+    // miniaudio emits interleaved PCM (L,R,L,R,...), not planar channel data.
+    if (bytesPerSample === 2) {
+      const i16 = new Int16Array(memory.buffer, dataPtr, frames * channels);
+      for (let ch = 0; ch < channels; ch++) {
+        const out = ab.getChannelData(ch);
+        for (let i = 0; i < frames; i++) out[i] = i16[i * channels + ch] / 32768;
+      }
+    } else {
+      const u8 = new Uint8Array(memory.buffer, dataPtr, frames * channels);
+      for (let ch = 0; ch < channels; ch++) {
+        const out = ab.getChannelData(ch);
+        for (let i = 0; i < frames; i++) out[i] = (u8[i * channels + ch] - 128) / 128;
       }
     }
     buffers.set(Number(buffer), { audioBuffer: ab, format: Number(format), rate: Number(samplerate) });
@@ -323,6 +349,7 @@ function createWebaudioImports(memory, options) {
       case AL.MAX_DISTANCE: s.maxDistance = v; break;
       default: break;
     }
+    updateSpatialNodes(s);
     return 1;
   }
 
@@ -336,6 +363,7 @@ function createWebaudioImports(memory, options) {
       case AL.DIRECTION: s.direction = v; break;
       default: break;
     }
+    updateSpatialNodes(s);
     return 1;
   }
 
@@ -432,8 +460,12 @@ function createWebaudioImports(memory, options) {
   function three_web_al_listener_f(param, value) {
     const l = listener();
     if (!l) return 0;
-    if (Number(param) === AL.GAIN && l.setTargetAtTime) {
-      l.setTargetAtTime(Number(value), audio().currentTime, 0.01);
+    if (Number(param) === AL.GAIN && l.gain && l.gain.setTargetAtTime) {
+      l.gain.setTargetAtTime(Number(value), audio().currentTime, 0.01);
+      return 1;
+    }
+    if (Number(param) === AL.GAIN && l.gain) {
+      l.gain.value = Number(value);
       return 1;
     }
     return 0;

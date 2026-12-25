@@ -53,9 +53,10 @@ python webgl/webgl_build.py
 wasm32-wasi 的 `std.regex`、`std.collection.concurrent` 等标准库，`three.cj` 直接
 使用工具链自带 std 编译。
 
-仅剩 `std.net` 仍是缺口：cjcj-wasm 的 wasm32-wasi std 没有该包，而引擎有少量文件
-无条件 import。引擎继续使用 `three/libs-wasm/stdshim/` 里已有的预编译降级桩
-（`std.net.cjo` + `libstd.net.a`），浏览器真实网络走 `webnet`。
+`std.net` 由本仓库的 WASI 构建产物提供：`dist/libstd.net.a`（以及对应的
+`std.net.cjo`）会同步到 `three/libs-wasm/`。引擎链接真实归档
+`three/libs-wasm/libstd.net.a`，`stdshim/` 只保留 `.cjo` 编译接口；
+浏览器 HTTP 仍由 `webnet` 桥承担。
 
 ## 对上游源码打的补丁
 
