@@ -14,7 +14,7 @@ cxx/
 ├── imgui_impl_bgfx/       # bgfx rendering backend for ImGui
 ├── JoltPhysics/           # Physics engine (joltc builds on its Jolt sources)
 ├── joltc/                 # C API wrapper for Jolt
-├── LuaJIT/                # Lua interpreter & JIT
+├── lua-5.5.1/             # Lua 5.5.1 interpreter (replaces LuaJIT; used by both native and wasm)
 ├── miniaudio/             # Single-header audio engine
 ├── openal-soft/           # Audio (OpenAL implementation, embeds ghc_filesystem etc.)
 ├── openssl/               # TLS / cryptography (embeds the full crypto/ssl tree)
@@ -64,7 +64,7 @@ cxx/
 |---|---|---|---|
 | JoltPhysics | 3.16 (JPH API 202) | MIT | Physics engine (rigid/soft bodies, vehicles, characters) |
 | joltc | tracks Jolt | MIT | C API wrapper for Jolt (consumed by `jolt4cj`) |
-| LuaJIT | 2.1 (rolling) | MIT | Lua interpreter & JIT (consumed by `luajit4cj`) |
+| Lua | 5.5.1 | MIT | Lua interpreter (no JIT); built directly as `liblua.a` (Lua 5.5.1 native C API), consumed by the engine's `luajit4cj` binding on both native and wasm |
 
 ### Networking / Security
 
