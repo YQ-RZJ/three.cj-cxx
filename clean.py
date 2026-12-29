@@ -1,34 +1,35 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
-clean.py — cxx 全库产物清理
+clean.py — three.cj-cxx wasm 全库产物清理
 
-删除全量构建产生的中间目录与输出（与 build.py 的产物约定对应）：
+删除构建产生的中间目录与输出（与 build.py 的产物约定对应）：
 
-    cxx/output/            各组 CMake 构建产物根（imgui/jolt/openal/cjbridge/tracy…）
-    cxx/build/             构建中间产物（bgfx.cmake、httpclient/tlsbridge、sdl、openssl 等）
-    cxx/dist/              各组 zip 与日志
-    cxx/logs/              build.py 的运行日志
-    cxx/libs/              各组拷入的仓颉侧链接库（jolt/cjbridge 组）
+    build/   各组构建中间产物（wasm-bgfx / wasm-jolt / wasm-imgui /
+             wasm-miniaudio / wasm-lua / wasm-tracy / wasm-webgl）
+    dist/    wasm 静态库、WebGL 运行时产物与归包 zip
+    logs/    build.py 的运行日志
+    output/  各组构建输出根（兼容保留）
 
 用法：
     python clean.py               # 交互确认后清理上述全部目录
     python clean.py -y            # 免确认
-    python clean.py -k libs       # 保留 cxx/libs（例如还想继续用仓颉侧链接产物）
+    python clean.py -k dist       # 保留 dist（例如还想继续用已有 wasm 产物）
+    python clean.py -n            # 只列出将删除的目录
 """
 import argparse
 import os
 import shutil
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))            # cxx/
+HERE = os.path.dirname(os.path.abspath(__file__))            # three.cj-cxx/
 
 # 目录名 → 说明
 TARGETS = {
-    "output": "各组 CMake 构建产物根",
-    "build":  "构建中间产物（bgfx.cmake/httpclient/sdl/openssl 等）",
-    "dist":   "各组 zip 与日志",
+    "build":  "各组 wasm 构建中间产物",
+    "dist":   "wasm 静态库、WebGL 运行时产物与归包 zip",
     "logs":   "build.py 运行日志",
-    "libs":   "仓颉侧链接库拷贝（jolt/cjbridge 组）",
+    "output": "各组构建输出根（兼容保留）",
 }
 
 
@@ -45,10 +46,10 @@ def rmtree(path: str, dry=False) -> bool:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="cxx 全库产物清理（详见文件头 docstring）")
+    ap = argparse.ArgumentParser(description="three.cj-cxx wasm 产物清理（详见文件头 docstring）")
     ap.add_argument("-y", "--yes", action="store_true", help="免确认直接清理")
     ap.add_argument("-k", "--keep", default="", metavar="DIRS",
-                    help="逗号分隔要保留的目录名（如 -k libs,dist）")
+                    help="逗号分隔要保留的目录名（如 -k dist）")
     ap.add_argument("-n", "--dry-run", action="store_true", help="只列出将删除的目录")
     args = ap.parse_args()
 

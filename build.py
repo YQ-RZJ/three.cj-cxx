@@ -1,108 +1,140 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
-build.py — cxx 全库统一构建入口（linux / windows / mac 本机可用）
+build.py — three.cj-cxx wasm32-wasi 全库统一构建入口（跨平台）
 
-编排 9 组经本机验证的编译脚本（.github/scripts/*_build.py），支持全量或局部构建：
+编排 wasm32-wasi 构建脚本（.github/scripts/*.py 与 webgl/webgl_build.py），
+支持全量或局部构建：
 
-    python build.py                              # 当前平台 × 全部架构 × 全部 9 组（全量）
-    python build.py --groups sdl,jolt            # 局部：只编指定组
-    python build.py --arches x86_64              # 局部：只编指定架构
-    python build.py --modes release              # 局部：只编 release（默认 debug,release）
-    python build.py --libtypes static            # 局部：只编静态（默认 static,shared）
-    python build.py --platforms ANDROID --ndk D:/ndk
-    python build.py --platforms OHOS --ohos-sdk D:/OpenHarmony/23/native
-    python build.py --platforms WINDOWS --arches arm64-v8a --mingw D:/llvm-mingw
+    python build.py                              # 全部 8 组（bgfx/jolt/imgui/miniaudio/lua/stdnet/tracy/webgl）
+    python build.py --groups bgfx,jolt            # 局部：只编指定组
+    python build.py --groups lua --clean          # 清理该组 build 目录后重编
+    python build.py --groups webgl --skip-webgl-js # 跳过 Emscripten JS 模块（仅编译 C++ 转发层）
+    python build.py --cjcj-wasm D:/venv/cjcj-wasm --emsdk D:/venv/emsdk
 
-平台名：LINUX / WINDOWS / OSX / ANDROID / OHOS / IOS
-（组内别名自动转换：sdl 组的 OHOS/MACOS；IOS/OSX 仅允许在 macOS 主机上执行）
+工具链也可以通过环境变量指定：
+    CJCJ_WASM_HOME  cjcj-wasm 发行版根目录（含 third_party/llvm 与 wasi-sysroot）
+    EMSDK / EMSDK_HOME  Emscripten SDK 根目录（仅 webgl 组的 JS 模块需要）
 
-产物：各组脚本按自身默认输出（cxx/output、cxx/build、cxx/dist zip、cxx|上层 libs/）；
-日志：cxx/logs/<group>-<platform>-<arch>.log，结束时打印汇总表。
+产物：本仓库 dist/（静态库、WebGL 运行时产物）；
+中间目录：build/wasm-*；
+日志：logs/<group>.log，结束时打印汇总表。
 清理产物请用 clean.py。
 """
 import argparse
 import os
-import platform as _platform
-import re
+import shutil
 import subprocess
 import sys
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))            # cxx/
+HERE = os.path.dirname(os.path.abspath(__file__))            # three.cj-cxx/
 SCRIPTS = os.path.join(HERE, ".github", "scripts")
 
-# 组 → 收编脚本（与 .github/scripts 对齐）
-GROUPS = ["bgfx", "imgui", "sdl", "openal", "jolt", "lua",
-          "httpclient", "cjbridge", "tracy"]
+# 组 → 构建脚本 / 产物中间目录
+GROUPS = ["bgfx", "jolt", "imgui", "miniaudio", "lua", "stdnet", "tracy", "webgl"]
 
-# CLI 暴露的平台（组内 BSD/EMSCRIPTEN 未暴露，如需手动调用各组脚本）
-CLI_PLATFORMS = ["LINUX", "WINDOWS", "OSX", "ANDROID", "OHOS", "IOS"]
-
-# 组 → 支持的平台（自各 build.py 的 ALL_PLATFORMS 归并，已折算别名）
-GROUP_PLATFORMS = {
-    "bgfx":      {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
-    "imgui":     {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
-    "sdl":       {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
-    "openal":    {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
-    "jolt":      {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
-    "lua":       {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
-    "httpclient":{"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
-    "cjbridge":  {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
-    "tracy":     {"LINUX", "WINDOWS", "ANDROID", "OHOS", "OSX", "IOS"},
+# 组 → 构建中间目录（--clean 时删除）
+GROUP_BUILD_DIRS = {
+    "bgfx": "wasm-bgfx",
+    "jolt": "wasm-jolt",
+    "imgui": "wasm-imgui",
+    "miniaudio": "wasm-miniaudio",
+    "lua": "wasm-lua",
+    "stdnet": "wasm-stdnet",
+    "tracy": "wasm-tracy",
+    "webgl": "wasm-webgl",
 }
 
-# 平台别名：统一 CLI 名 → 组脚本实际接受名
-PLATFORM_ALIAS = {
-    "sdl": {"OHOS": "OHOS", "OSX": "MACOS"},
-}
-
-# 仅允许在 macOS 主机上执行的平台
-MAC_ONLY = {"OSX", "IOS"}
-
-
-def detect_host() -> str:
-    s = _platform.system()
-    return {"Windows": "WINDOWS", "Darwin": "OSX"}.get(s, "LINUX")
+# 使用 wasi_libs_build.py 的组
+BGFX_FAMILY = {"bgfx", "jolt", "imgui", "miniaudio"}
 
 
 def script_path(group: str) -> str:
-    return os.path.join(SCRIPTS, f"{group}_build.py")
+    """返回组对应的构建脚本路径。"""
+    if group == "lua":
+        return os.path.join(SCRIPTS, "lua_wasi_build.py")
+    if group == "stdnet":
+        return os.path.join(SCRIPTS, "stdnet_build.py")
+    if group == "tracy":
+        return os.path.join(SCRIPTS, "tracy_wasi_build.py")
+    if group == "webgl":
+        return os.path.join(HERE, "webgl", "webgl_build.py")
+    return os.path.join(SCRIPTS, "wasi_libs_build.py")
 
 
-def supported_args(group: str) -> set:
-    """扫描组脚本的 add_argument，得到其支持的 CLI 选项集合（防传错参）。"""
-    with open(script_path(group), encoding="utf-8") as f:
-        text = f.read()
-    return set(re.findall(r"add_argument\(\s*\"(--[\w-]+)\"", text))
+def resolve_cjcj_wasm(args) -> str:
+    path = args.cjcj_wasm or os.environ.get("CJCJ_WASM_HOME", "")
+    if not path:
+        sys.exit("[build] 未指定 cjcj-wasm 目录：请用 --cjcj-wasm <dir> 或设置环境变量 CJCJ_WASM_HOME")
+    path = os.path.abspath(path)
+    if not os.path.isdir(path):
+        sys.exit(f"[build] cjcj-wasm 目录不存在: {path}")
+    return path
 
 
-def run_group(group: str, plat: str, arch: str, args, log_dir: str) -> bool:
-    """调用单组脚本；返回是否成功。"""
-    cmd = [sys.executable, script_path(group),
-           "--platforms", PLATFORM_ALIAS.get(group, {}).get(plat, plat),
-           "--arches", arch]
-    sup = supported_args(group)
-    if "--modes" in sup:
-        cmd += ["--modes", args.modes]
-    if "--libtype" in sup:
-        cmd += ["--libtype", args.libtypes]
-    if "--clean" in sup and args.clean:
-        cmd += ["--clean"]
-    if args.ndk and "--ndk" in sup:
-        cmd += ["--ndk", os.path.abspath(args.ndk)]
-    if args.ohos_sdk and "--ohos-sdk" in sup:
-        cmd += ["--ohos-sdk", os.path.abspath(args.ohos_sdk)]
-    if args.mingw and "--mingw" in sup:
-        cmd += ["--mingw", os.path.abspath(args.mingw)]
-    if "--android-api" in sup:
-        cmd += ["--android-api", str(args.android_api)]
+def resolve_emsdk(args) -> str:
+    path = (args.emsdk or os.environ.get("EMSDK")
+            or os.environ.get("EMSDK_HOME") or "")
+    return os.path.abspath(path) if path else ""
 
-    log_file = os.path.join(log_dir, f"{group}-{plat}-{arch}.log")
+
+def clean_group(group: str) -> None:
+    d = os.path.join(HERE, "build", GROUP_BUILD_DIRS[group])
+    if os.path.isdir(d):
+        shutil.rmtree(d, ignore_errors=True)
+        print(f"    [clean] {os.path.relpath(d, HERE)}", flush=True)
+
+
+def build_command(group: str, args, cjcj_wasm: str, emsdk: str) -> list:
+    """构造单组构建命令。"""
+    script = script_path(group)
+    dist = os.path.join(HERE, "dist")
+    if group in BGFX_FAMILY:
+        return [sys.executable, script,
+                "--libs", group,
+                "--out", dist,
+                "--cjcj-wasm", cjcj_wasm,
+                "-j", str(args.jobs)]
+    if group == "lua":
+        return [sys.executable, script,
+                "--wasm-home", cjcj_wasm,
+                "--out", dist,
+                "--objdir", os.path.join(HERE, "build", "wasm-lua")]
+    if group == "stdnet":
+        return [sys.executable, script,
+                "--cjcj-wasm", cjcj_wasm,
+                "--out", dist]
+    if group == "tracy":
+        return [sys.executable, script,
+                "--cjcj-wasm", cjcj_wasm,
+                "--dist", dist]
+    if group == "webgl":
+        cmd = [sys.executable, script,
+               "--dist", dist,
+               "--cjcj-wasm", cjcj_wasm]
+        if args.skip_webgl_js:
+            cmd.append("--skip-js")
+        else:
+            cmd += ["--emsdk", emsdk]
+        return cmd
+    raise ValueError(f"unknown group: {group}")
+
+
+def run_group(group: str, args, cjcj_wasm: str, emsdk: str, log_dir: str) -> bool:
+    """调用单组构建脚本；返回是否成功。"""
+    if args.clean:
+        clean_group(group)
+    cmd = build_command(group, args, cjcj_wasm, emsdk)
+    log_file = os.path.join(log_dir, f"{group}.log")
     env = os.environ.copy()
     env["CMAKE_BUILD_PARALLEL_LEVEL"] = str(args.jobs)
-    print(f"\n>>> [{group}] {plat} {arch}  (log: {os.path.relpath(log_file, HERE)})",
-          flush=True)
-    print(f"    $ {' '.join(os.path.relpath(c, HERE) if c.startswith(HERE) else c for c in cmd)}",
+    env["CJCJ_WASM_HOME"] = cjcj_wasm
+    if emsdk:
+        env.setdefault("EMSDK", emsdk)
+        env.setdefault("EMSDK_HOME", emsdk)
+    print(f"\n>>> [{group}]  (log: {os.path.relpath(log_file, HERE)})", flush=True)
+    print(f"    $ {' '.join(os.path.relpath(c, HERE) if os.path.isabs(c) and c.startswith(HERE) else c for c in cmd)}",
           flush=True)
     t0 = time.time()
     with open(log_file, "w", encoding="utf-8", errors="replace") as log:
@@ -110,10 +142,8 @@ def run_group(group: str, plat: str, arch: str, args, log_dir: str) -> bool:
                               stderr=subprocess.STDOUT)
     dt = time.time() - t0
     ok = proc.returncode == 0
-    print(f"<<< [{'OK' if ok else 'FAIL'}] {group} {plat} {arch}  {dt:.0f}s",
-          flush=True)
+    print(f"<<< [{'OK' if ok else 'FAIL'}] {group}  {dt:.0f}s", flush=True)
     if not ok:
-        # 失败时回显日志尾部便于定位
         try:
             with open(log_file, encoding="utf-8", errors="replace") as f:
                 tail = f.readlines()[-30:]
@@ -126,84 +156,57 @@ def run_group(group: str, plat: str, arch: str, args, log_dir: str) -> bool:
 
 
 def main():
-    host = detect_host()
     ap = argparse.ArgumentParser(
-        description="cxx 全库统一构建（详见文件头 docstring）",
+        description="three.cj-cxx wasm32-wasi 全库统一构建（详见文件头 docstring）",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    ap.add_argument("--platforms", default=host,
-                    help=f"逗号分隔，可选 {','.join(CLI_PLATFORMS)}（默认当前主机 {host}）")
-    ap.add_argument("--arches", default=None,
-                    help="逗号分隔：x86_64,arm64-v8a（默认仅主机原生架构）")
-    ap.add_argument("--modes", default="debug,release", help="逗号分隔：debug,release")
-    ap.add_argument("--libtypes", default="static,shared",
-                    help="逗号分隔：static,shared（不支持的组自动忽略）")
     ap.add_argument("--groups", default=None,
                     help=f"逗号分隔，可选 {','.join(GROUPS)}（默认全部）")
-    ap.add_argument("--ndk", default=None, help="Android NDK 根目录（ANDROID 平台）")
-    ap.add_argument("--ohos-sdk", default=None,
-                    help="OHOS SDK native 目录，如 D:/OpenHarmony/23/native（OHOS 平台）")
-    ap.add_argument("--mingw", default=None,
-                    help="mingw-w64 / llvm-mingw 根目录（Windows arm64 交叉用）")
-    ap.add_argument("--android-api", type=int, default=24, help="Android API level")
+    ap.add_argument("--cjcj-wasm", default=None,
+                    help="cjcj-wasm 发行版根目录（默认取环境变量 CJCJ_WASM_HOME）")
+    ap.add_argument("--emsdk", default=None,
+                    help="Emscripten SDK 根目录（默认取环境变量 EMSDK / EMSDK_HOME）")
+    ap.add_argument("--skip-webgl-js", action="store_true",
+                    help="webgl 组跳过 Emscripten JS/WASM 模块生成（仅编译 libwebgl_glue.a）")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4,
                     help="并行编译任务数")
     ap.add_argument("--clean", action="store_true",
-                    help="编译前清空各组产物目录（透传各组 --clean）")
+                    help="编译前清空所选组的 build/wasm-* 中间目录")
     args = ap.parse_args()
 
-    plats = [p.strip().upper() for p in args.platforms.split(",") if p.strip()]
-    for p in plats:
-        if p not in CLI_PLATFORMS:
-            sys.exit(f"[build] 未知平台: {p}（可选 {','.join(CLI_PLATFORMS)}）")
-
-    groups = ([g.strip() for g in args.groups.split(",")] if args.groups else GROUPS)
+    groups = ([g.strip() for g in args.groups.split(",") if g.strip()]
+              if args.groups else list(GROUPS))
+    if not groups:
+        sys.exit("[build] --groups 不能为空")
     for g in groups:
         if g not in GROUPS:
             sys.exit(f"[build] 未知组: {g}（可选 {','.join(GROUPS)}）")
 
-    if args.arches:
-        arches = [a.strip() for a in args.arches.split(",") if a.strip()]
-    else:
-        # 默认主机原生架构（mac arm64 主机 → arm64-v8a，其余 x86_64）
-        arches = ["arm64-v8a"] if (_platform.machine() == "arm64" and host == "OSX") \
-            else ["x86_64"]
+    cjcj_wasm = resolve_cjcj_wasm(args)
+    emsdk = ""
+    if "webgl" in groups and not args.skip_webgl_js:
+        emsdk = resolve_emsdk(args)
+        if not emsdk:
+            sys.exit("[build] webgl 组需要 Emscripten SDK：请用 --emsdk <dir>、设置 EMSDK/EMSDK_HOME，"
+                     "或加 --skip-webgl-js 跳过 JS 模块")
 
     log_dir = os.path.join(HERE, "logs")
     os.makedirs(log_dir, exist_ok=True)
 
-    # MAC_ONLY 平台守卫
-    if any(p in MAC_ONLY for p in plats) and host != "OSX":
-        bad = [p for p in plats if p in MAC_ONLY]
-        print(f"[build] 警告: {','.join(bad)} 仅可在 macOS 主机上编译，已跳过", flush=True)
-        plats = [p for p in plats if p not in MAC_ONLY]
-        if not plats:
-            sys.exit("[build] 没有可执行的平台")
-
     results = []
-    for plat in plats:
-        for arch in arches:
-            for g in groups:
-                if plat not in GROUP_PLATFORMS.get(g, set()):
-                    print(f"[skip] {g} 不支持 {plat}", flush=True)
-                    results.append((g, plat, arch, None))
-                    continue
-                ok = run_group(g, plat, arch, args, log_dir)
-                results.append((g, plat, arch, ok))
+    for g in groups:
+        ok = run_group(g, args, cjcj_wasm, emsdk, log_dir)
+        results.append((g, ok))
 
-    # ---- 汇总 ----
-    print("\n" + "=" * 62)
-    print(f"{'group':<12}{'platform':<10}{'arch':<12}result")
-    print("-" * 62)
+    print("\n" + "=" * 52)
+    print(f"{'group':<12}{'result'}")
+    print("-" * 52)
     fail = 0
-    for g, plat, arch, ok in results:
-        tag = {True: "OK", False: "FAIL", None: "skip"}[ok]
-        if ok is False:
+    for g, ok in results:
+        if not ok:
             fail += 1
-        print(f"{g:<12}{plat:<10}{arch:<12}{tag}")
-    print("=" * 62)
-    done = [r for r in results if r[3] is not None]
-    print(f"total: {len(done)} built, {fail} failed, "
-          f"{len(results) - len(done)} skipped; logs in cxx/logs/")
+        print(f"{g:<12}{'OK' if ok else 'FAIL'}")
+    print("=" * 52)
+    print(f"total: {len(results)} built, {fail} failed; logs in logs/")
     sys.exit(1 if fail else 0)
 
 

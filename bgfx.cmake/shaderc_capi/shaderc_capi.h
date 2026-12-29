@@ -118,6 +118,46 @@ int32_t sc_compile(
 /// Free all memory associated with an sc_result_t.
 void sc_result_free(sc_result_t* _result);
 
+// =============================================================================
+// Asynchronous compile (background pthread)
+// =============================================================================
+//
+// Inputs are deep-copied on submit, so the caller may release them right away.
+// On wasm32-wasi the job runs on a persistent background pthread created via
+// `wasi.thread-spawn` (the host must provide a thread pool); on other targets
+// the job is compiled inline and is already done when sc_compile_async returns.
+//
+// Typical usage:
+//   sc_job_t* job = sc_compile_async(...);
+//   sc_job_wait(job);              // spin/yield until done (never futex-waits on main thread)
+//   sc_job_take_result(job, &res); // transfers result ownership and frees the job
+//   ... use res ...
+//   sc_result_free(&res);
+
+typedef struct sc_job sc_job_t;
+
+/// Submit a compile job to the background worker.
+/// @return Job handle, or NULL on invalid parameters.
+sc_job_t* sc_compile_async(
+	  const void* _varying_def
+	, uint32_t    _varying_size
+	, const void* _shader_source
+	, uint32_t    _shader_size
+	, const sc_options_t* _options
+);
+
+/// Wait until the job has finished. Spins with sched_yield() so it is safe to
+/// call from the browser main thread (wasi-libc futex waits are not).
+/// @return The compile status (SC_SUCCESS or a negative error code).
+int32_t sc_job_wait(sc_job_t* _job);
+
+/// Copy the finished result into _out_result (caller owns it and must call
+/// sc_result_free) and free the job handle. Must be called after sc_job_wait.
+void sc_job_take_result(sc_job_t* _job, sc_result_t* _out_result);
+
+/// Free a job handle without taking its result (also frees the result).
+void sc_job_free(sc_job_t* _job);
+
 /// Get the list of supported profile names.
 /// @param _count Output: number of profiles.
 /// @return Array of profile name strings (do not free).

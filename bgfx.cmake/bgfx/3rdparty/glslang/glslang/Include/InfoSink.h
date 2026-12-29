@@ -107,7 +107,9 @@ public:
         }
 
         if(loc.getFilename() == nullptr && shaderFileName != nullptr && absolute) {
-        #if defined(__cpp_lib_filesystem)
+        // three.cj wasm 补丁：cjcj-wasm 的 libc++ 定义了 _LIBCPP_HAS_NO_FILESYSTEM，
+        // __cpp_lib_filesystem 特性宏却仍存在，std::filesystem::absolute 未声明。
+        #if defined(__cpp_lib_filesystem) && !defined(_LIBCPP_HAS_NO_FILESYSTEM)
             append(std::filesystem::absolute(shaderFileName).string());
         #else
             append(shaderFileName);
@@ -115,7 +117,7 @@ public:
         } else {
             std::string location = loc.getStringNameOrNum(false);
             if (absolute) {
-        #if defined(__cpp_lib_filesystem)
+        #if defined(__cpp_lib_filesystem) && !defined(_LIBCPP_HAS_NO_FILESYSTEM)
                 append(std::filesystem::absolute(location).string());
         #else
                 append(location);

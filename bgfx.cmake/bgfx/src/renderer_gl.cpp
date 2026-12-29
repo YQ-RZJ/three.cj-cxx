@@ -1646,7 +1646,7 @@ namespace bgfx { namespace gl
 		return err;
 	}
 
-#if BX_PLATFORM_EMSCRIPTEN
+#if BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_WASI
 	static bool isTextureFormatValidPerSpec(
 		  TextureFormat::Enum _format
 		, bool _srgb
@@ -1787,7 +1787,7 @@ namespace bgfx { namespace gl
 		, GLsizei _dim = 16
 		)
 	{
-#if BX_PLATFORM_EMSCRIPTEN
+#if BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_WASI
 		// On web platform read the validity of textures based on the available GL context and extensions
 		// to avoid developer unfriendly console error noise that would come from probing.
 		BX_UNUSED(_array, _dim);
@@ -1891,7 +1891,7 @@ namespace bgfx { namespace gl
 		return 0 == err;
 	}
 
-#if BX_PLATFORM_EMSCRIPTEN
+#if BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_WASI
 	static bool isFramebufferFormatValidPerSpec(
 		  TextureFormat::Enum _format
 		, bool _srgb
@@ -6612,8 +6612,18 @@ namespace bgfx { namespace gl
 
 	void TextureGL::setSamplerState(uint32_t _flags, const float _rgba[4])
 	{
-		if (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGL)
-		&&  !s_textureFilter[m_textureFormat])
+		// WebGL2/GLES: plain depth (and depth-stencil) textures have no linear filtering;
+		// leaving GL_LINEAR makes the texture incomplete and samples return 0 (e.g. VSM
+		// depth moments become 0 -> fully shadowed). Force point filtering for depth
+		// formats that are not sampled with hardware compare (compare samplers keep
+		// GL_LINEAR for PCF), mirroring the desktop GL path below which keys off
+		// s_textureFilter.
+		const bool depthFormat = m_textureFormat >= TextureFormat::D16
+			&& m_textureFormat <= TextureFormat::D0S8
+			&& 0 == (_flags & BGFX_SAMPLER_COMPARE_MASK)
+			;
+		if ((BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGL) && !s_textureFilter[m_textureFormat])
+		||  (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES) && depthFormat))
 		{
 			// Force point sampling when texture format doesn't support linear sampling.
 			_flags &= ~(0
@@ -6827,10 +6837,34 @@ namespace bgfx { namespace gl
 
 	void TextureGL::commit(uint32_t _stage, uint32_t _flags, const float _palette[][4], uint8_t _firstMip, uint8_t _numMips, uint16_t _firstLayer, uint16_t _numLayers)
 	{
-		const uint32_t flags = 0 == (BGFX_SAMPLER_INTERNAL_DEFAULT & _flags)
+		uint32_t flags = 0 == (BGFX_SAMPLER_INTERNAL_DEFAULT & _flags)
 			? _flags
 			: uint32_t(m_flags)
 			;
+		if (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES) )
+		{
+			// Same rule as TextureGL::setSamplerState, but applied before the sampler
+			// object path (WebGL2 uses sampler objects, so setSamplerState is never
+			// reached there): plain depth sampling must be point-filtered, compare
+			// samplers keep GL_LINEAR for hardware PCF.
+			const bool depthFormat = m_textureFormat >= TextureFormat::D16
+				&& m_textureFormat <= TextureFormat::D0S8
+				;
+			const bool compare = 0 != (flags & BGFX_SAMPLER_COMPARE_MASK);
+			if (depthFormat && !compare)
+			{
+				flags &= ~(0
+					| BGFX_SAMPLER_MIN_MASK
+					| BGFX_SAMPLER_MAG_MASK
+					| BGFX_SAMPLER_MIP_MASK
+					);
+				flags |= 0
+					| BGFX_SAMPLER_MIN_POINT
+					| BGFX_SAMPLER_MAG_POINT
+					| BGFX_SAMPLER_MIP_POINT
+					;
+			}
+		}
 		const uint32_t index = (flags & BGFX_SAMPLER_BORDER_COLOR_MASK) >> BGFX_SAMPLER_BORDER_COLOR_SHIFT;
 
 		GLenum target = m_target;
@@ -7002,7 +7036,22 @@ namespace bgfx { namespace gl
 
 		if (bx::findIdentifierMatch(_code, "bgfx_indirectArgBase").isEmpty() )
 		{
-			bx::write(&writer, "uniform vec4 bgfx_indirectArgBase;\n", &err);
+			// ESSL requires matching uniform precision between the vertex and fragment
+			// stages. Vertex shaders default to highp while fragment shaders default to
+			// the declared "precision mediump float;". An unqualified declaration makes
+			// the vertex uniform highp and the fragment uniform mediump, so any program
+			// whose fragment shader references bgfx_indirectArgBase (every shader that
+			// reads gl_FragCoord after the macro rewrite below, including the shadow
+			// depth pass) fails to link with:
+			//   Precisions of uniform 'bgfx_indirectArgBase' differ between VERTEX and FRAGMENT shaders.
+			// Pin highp in both stages on GLES; desktop GLSL has no precision qualifiers.
+			bx::write(&writer,
+				"#ifdef GL_ES\n"
+				"uniform highp vec4 bgfx_indirectArgBase;\n"
+				"#else\n"
+				"uniform vec4 bgfx_indirectArgBase;\n"
+				"#endif\n"
+				, &err);
 		}
 
 		if (GL_VERTEX_SHADER == _type)

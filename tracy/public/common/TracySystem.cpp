@@ -19,7 +19,9 @@
 #  endif
 #else
 #  include <pthread.h>
-#  include <pwd.h>
+#  if !defined __wasi__
+#    include <pwd.h>
+#  endif
 #  include <string.h>
 #  include <unistd.h>
 #endif

@@ -94,6 +94,10 @@
 	#endif
 #elif defined(__EMSCRIPTEN__)
 	#define JPH_PLATFORM_WASM
+#elif defined(__wasi__)
+	// three.cj wasm 补丁：wasm32-wasi 目标复用 Jolt 的 WASM 平台分支
+	// （JPH_BREAKPOINT 为空实现、CPU 架构走 JPH_CPU_WASM）
+	#define JPH_PLATFORM_WASM
 #endif
 
 // Platform helper macros

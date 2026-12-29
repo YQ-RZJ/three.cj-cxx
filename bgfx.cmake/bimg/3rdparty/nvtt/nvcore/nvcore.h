@@ -48,6 +48,10 @@
 #   define NV_OS_DARWIN 1 //ACS should we keep this on IOS?
 #   define NV_OS_UNIX 1
 #   define NV_OS_IOS 1
+#elif defined POSH_OS_WASI
+// three.cj wasm 补丁：wasm32-wasi
+#   define NV_OS_WASI 1
+#   define NV_OS_UNIX 1
 #elif defined POSH_OS_UNIX
 #   define NV_OS_UNIX 1
 #elif defined POSH_OS_WIN64
@@ -145,6 +149,9 @@
 #   define NV_CPU_LOONGARCH64 1
 #elif defined POSH_CPU_EMSCRIPTEN
 #   define NV_CPU_EMSCRIPTEN 1
+#elif defined POSH_CPU_WASM32
+// three.cj wasm 补丁：wasm32-wasi
+#   define NV_CPU_WASM32 1
 #else
 #   error "Unsupported CPU"
 #endif
@@ -373,6 +380,9 @@ NV_COMPILER_CHECK(sizeof(uint32) == 4);
 #       include "defsgnucwin32.h"
 #   elif NV_OS_CYGWIN
 #       error "GCC: Cygwin not supported"
+#   elif defined NV_OS_WASI
+// three.cj wasm 补丁：wasm32-wasi 复用 linux 的 GCC 定义（wasi-libc 为 musl 派生）
+#       include "defsgnuclinux.h"
 #   else
 #       error "GCC: Platform not supported"
 #   endif

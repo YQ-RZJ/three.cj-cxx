@@ -25,7 +25,11 @@
 #include "client/TracySysPower.cpp"
 #include "client/TracySysTime.cpp"
 #include "client/TracySysTrace.cpp"
-#include "common/TracySocket.cpp"
+#ifdef __wasi__
+#  include "wasi/TracySocketWasi.cpp"
+#else
+#  include "common/TracySocket.cpp"
+#endif
 #ifndef TRACY_HAS_CUSTOM_ALLOCATOR
 #include "client/tracy_rpmalloc.cpp"
 #endif

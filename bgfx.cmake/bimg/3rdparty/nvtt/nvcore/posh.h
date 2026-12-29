@@ -303,6 +303,13 @@ LLVM:
 #  define POSH_OS_STRING "Linux"
 #endif
 
+/* three.cj wasm 补丁：wasm32-wasi 按类 Unix 处理（wasi-libc 为 musl 派生的 POSIX 子集） */
+#if defined __wasi__ || defined __wasm32__
+#  define POSH_OS_WASI 1
+#  define POSH_OS_UNIX 1
+#  define POSH_OS_STRING "WASI"
+#endif
+
 #if defined __FreeBSD__
 #  define POSH_OS_FREEBSD 1 
 #  define POSH_OS_STRING "FreeBSD"
@@ -551,6 +558,12 @@ LLVM:
 #if defined __EMSCRIPTEN__
 #  define POSH_CPU_EMSCRIPTEN 1
 #  define POSH_CPU_STRING "EMSCRIPTEN"
+#endif
+
+/* three.cj wasm 补丁：wasm32-wasi 目标（clang --target=wasm32-wasi） */
+#if defined __wasm32__ || defined __wasm__
+#  define POSH_CPU_WASM32 1
+#  define POSH_CPU_STRING "WebAssembly 32"
 #endif
 
 #if !defined POSH_CPU_STRING

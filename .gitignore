@@ -1,5 +1,6 @@
 build
 output
 dist
+logs
 .gradle
 __pycache__

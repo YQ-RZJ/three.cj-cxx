@@ -71,6 +71,29 @@
 #include <sys/stat.h>
 #include <thread>
 
+#ifdef __wasi__
+#  include <stdio.h>
+#  include <stdarg.h>
+#  include <unistd.h>
+static void TracyWasiLog( const char* fmt, ... )
+{
+    char buf[512];
+    va_list args;
+    va_start( args, fmt );
+    int n = vsnprintf( buf, sizeof( buf ) - 2, fmt, args );
+    va_end( args );
+    if( n > 0 )
+    {
+        if( n > (int)sizeof( buf ) - 2 ) n = (int)sizeof( buf ) - 2;
+        buf[n++] = '\n';
+        write( 2, buf, n );
+    }
+}
+#  define TWLOG(...) TracyWasiLog( "[tracy-wasi] " __VA_ARGS__ )
+#else
+#  define TWLOG(...) do {} while( 0 )
+#endif
+
 #include "../common/TracyAlign.hpp"
 #include "../common/TracyAlloc.hpp"
 #include "../common/TracyAssert.hpp"
@@ -793,7 +816,9 @@ static uint64_t GetPid()
 {
     if( ___tracy_magic_pid_override != 0 ) return uint64_t( ___tracy_magic_pid_override );
 
-#if defined _WIN32
+#if defined __wasi__
+    return 0;
+#elif defined _WIN32
     return uint64_t( GetCurrentProcessId() );
 #else
     return uint64_t( getpid() );
@@ -1305,15 +1330,22 @@ static ProfilerThreadData& GetProfilerThreadData();
 static std::atomic<bool> s_isProfilerStarted { false };
 TRACY_API void StartupProfiler()
 {
+    TWLOG( "startup: begin" );
     s_profilerData = (ProfilerData*)tracy_malloc( sizeof( ProfilerData ) );
     new (s_profilerData) ProfilerData();
     // CI-PATCH: rpmalloc 初始化必须先于 SpawnWorkerThreads——原顺序先拉起
     // Worker 再初始化分配器，Worker 入口的 rpmalloc_thread_initialize()
     // 访问未就绪的全局堆即对 NULL 解引用（pc 项目 Worker()+0xa0 SEGV 实测）
+    #if defined TRACY_HAS_CUSTOM_ALLOCATOR
+    InitAllocator();
+    #else
     rpmalloc_thread_initialize();
+    #endif
+    TWLOG( "startup: spawn worker" );
     s_profilerData->profiler.SpawnWorkerThreads();
     GetProfilerThreadData().token = ProducerWrapper( *s_profilerData );
     s_isProfilerStarted.store( true, std::memory_order_seq_cst );
+    TWLOG( "startup: done" );
 }
 static ProfilerData& GetProfilerData()
 {
@@ -1812,6 +1844,7 @@ bool Profiler::ShouldExit()
 
 void Profiler::Worker()
 {
+    TWLOG( "worker: enter" );
 #if defined __linux__ && !defined TRACY_NO_CRASH_HANDLER
     s_profilerTid = syscall( SYS_gettid );
 #endif
@@ -1954,6 +1987,7 @@ void Profiler::Worker()
     }
     if( !isListening )
     {
+        TWLOG( "worker: listen failed port=%u", dataPort );
         for(;;)
         {
             if( ShouldExit() )
@@ -2014,7 +2048,11 @@ void Profiler::Worker()
             }
 #endif
             m_sock = listen.Accept();
-            if( m_sock ) break;
+            if( m_sock )
+            {
+                TWLOG( "worker: accepted connection" );
+                break;
+            }
 #ifndef TRACY_ON_DEMAND
             ProcessSysTime();
 #  ifdef TRACY_HAS_SYSPOWER
@@ -2154,14 +2192,23 @@ void Profiler::Worker()
 
         // Main communications loop
         int keepAlive = 0;
+        uint64_t loopCount = 0;
         for(;;)
         {
+            loopCount++;
             ProcessSysTime();
 #ifdef TRACY_HAS_SYSPOWER
             m_sysPower.Tick();
 #endif
             const auto status = Dequeue( token );
             const auto serialStatus = DequeueSerial();
+            if( ( loopCount % 100 ) == 1 )
+            {
+                TWLOG( "loop=%llu dequeued=%d serial=%d buffer=%zu/%zu hasData=%d",
+                       (unsigned long long)loopCount, (int)status, (int)serialStatus,
+                       (size_t)m_bufferOffset, (size_t)m_bufferStart,
+                       m_sock ? m_sock->HasData() : 0 );
+            }
             if( status == DequeueStatus::ConnectionLost || serialStatus == DequeueStatus::ConnectionLost )
             {
                 break;
@@ -2357,6 +2404,7 @@ void Profiler::Worker()
             }
         }
     }
+    TWLOG( "worker: listening port=%u", dataPort );
 }
 
 #ifndef TRACY_NO_FRAME_IMAGE
@@ -3460,7 +3508,9 @@ Profiler::ThreadCtxStatus Profiler::ThreadCtxCheck( uint32_t threadId )
 
 bool Profiler::CommitData()
 {
-    bool ret = SendData( m_buffer + m_bufferStart, m_bufferOffset - m_bufferStart );
+    const size_t size = m_bufferOffset - m_bufferStart;
+    bool ret = SendData( m_buffer + m_bufferStart, size );
+    TWLOG( "commit bytes=%zu ret=%d", size, ret ? 1 : 0 );
     if( m_bufferOffset > TargetFrameSize * 2 ) m_bufferOffset = 0;
     m_bufferStart = m_bufferOffset;
     return ret;

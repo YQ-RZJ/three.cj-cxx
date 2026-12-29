@@ -39,7 +39,9 @@
 
 #include <cstdio>
 
-#if !defined(__Fuchsia__)
+// three.cj wasm 补丁：wasi 无进程资源统计（getrusage），且本文件只在 DUMP_COUNTERS
+// 调试开关下才会用到，wasi 下直接不引入 <sys/resource.h>。
+#if !defined(__Fuchsia__) && !defined(__wasi__)
 #include <sys/resource.h>
 #endif
 

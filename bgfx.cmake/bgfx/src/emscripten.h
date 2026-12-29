@@ -6,7 +6,11 @@
 #ifndef BGFX_EMSCRIPTEN_H_HEADER_GUARD
 #define BGFX_EMSCRIPTEN_H_HEADER_GUARD
 
-#if BX_PLATFORM_EMSCRIPTEN
+#if BX_PLATFORM_WASI
+
+#	include "wasm_webgl.h"
+
+#elif BX_PLATFORM_EMSCRIPTEN
 
 #	include <emscripten/emscripten.h>
 #	include <emscripten/html5.h>

@@ -18,6 +18,8 @@
 	|| BX_PLATFORM_EMSCRIPTEN                               \
 	) )
 
+#define BGFX_USE_WASM_WEBGL (BGFX_CONFIG_RENDERER_OPENGLES && BX_PLATFORM_WASI)
+
 #define BGFX_USE_WGL ( (0                                        \
 	||  BGFX_CONFIG_RENDERER_OPENGL                              \
 	|| (BGFX_CONFIG_RENDERER_OPENGLES && BGFX_CONFIG_GL_USE_WGL) \
@@ -32,7 +34,7 @@
 
 // Keep a state cache of GL uniform values to avoid redundant uploads
 // on the following platforms.
-#define BGFX_GL_CONFIG_UNIFORM_CACHE BX_PLATFORM_EMSCRIPTEN
+#define BGFX_GL_CONFIG_UNIFORM_CACHE (BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_WASI)
 
 #define BGFX_GL_PROFILER_BEGIN(_view, _abgr)                                               \
 	BX_MACRO_BLOCK_BEGIN                                                                   \
@@ -1207,6 +1209,8 @@ typedef double GLdouble;
 
 #if BGFX_USE_EGL
 #	include "glcontext_egl.h"
+#elif BGFX_USE_WASM_WEBGL
+#	include "glcontext_wasi.h"
 #elif BGFX_USE_HTML5
 #	include "glcontext_html5.h"
 #elif BGFX_USE_WGL
