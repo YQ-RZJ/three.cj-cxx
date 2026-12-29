@@ -610,13 +610,16 @@ def build_one(platform, mode, arch, libtype, toolchain, host, args, ctx, log_pat
     if libtype == "static":
         cmd = [ar, "rcs", artifacts[0]] + objs
     else:
+        # 链接阶段必须带上目标三元组/--sysroot（base_flags），否则交叉编译时
+        # NDK/SDK 的 clang 会退回主机默认目标（如 x86_64），与目标 .o 不兼容
+        link_flags = list(base_flags)
         if platform == "WINDOWS":
-            cmd = [cc, "-shared", "-o", artifacts[0]] + objs + [
+            cmd = [cc] + link_flags + ["-shared", "-o", artifacts[0]] + objs + [
                 "-Wl,--out-implib," + artifacts[1]]
         elif platform in ("OSX", "IOS"):
-            cmd = [cc, "-dynamiclib", "-o", artifacts[0]] + objs
+            cmd = [cc] + link_flags + ["-dynamiclib", "-o", artifacts[0]] + objs
         else:
-            cmd = [cc, "-shared", "-o", artifacts[0]] + objs
+            cmd = [cc] + link_flags + ["-shared", "-o", artifacts[0]] + objs
             if platform in NEED_LIBDL:
                 cmd += ["-ldl"]
     print("  [%s/%s/%s] 链接: %s" % (mode, arch, libtype, " ".join(cmd[:3])))
