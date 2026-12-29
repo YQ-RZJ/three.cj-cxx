@@ -14,7 +14,7 @@ cxx/
 ├── imgui_impl_bgfx/       # ImGui 的 bgfx 渲染后端
 ├── JoltPhysics/           # 物理引擎（joltc 依赖其 Jolt 源码）
 ├── joltc/                 # Jolt 的 C API 封装
-├── LuaJIT/                # Lua 解释器与 JIT
+├── lua-5.5.1/             # Lua 5.5.1 解释器（替代 LuaJIT；native 与 wasm 统一使用）
 ├── miniaudio/             # 单头音频引擎
 ├── openal-soft/           # 音频（OpenAL 实现，内嵌 ghc_filesystem 等）
 ├── openssl/               # TLS / 加解密（内嵌全量 crypto/ssl 源码）
@@ -64,7 +64,7 @@ cxx/
 |---|---|---|---|
 | JoltPhysics | 3.16（JPH API 202） | MIT | 物理引擎（刚体/软体/载具/角色） |
 | joltc | 随 Jolt | MIT | Jolt 的 C API 封装（供 `jolt4cj`） |
-| LuaJIT | 2.1（rolling） | MIT | Lua 解释器与 JIT（供 `luajit4cj`） |
+| Lua | 5.5.1 | MIT | Lua 解释器（无 JIT）；直接编为 `liblua.a`（Lua 5.5.1 原生 C API），供引擎 `luajit4cj` 绑定在 native 与 wasm 两端统一使用 |
 
 ### 网络 / 安全
 

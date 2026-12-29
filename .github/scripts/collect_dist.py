@@ -60,9 +60,9 @@ def classify(name: str, forced: str) -> str:
     if ext in STATIC_EXT:
         return "static"
     if ext in SHARED_EXT:
-        # CI-PATCH6: Apple 平台（ios/macos）不消费 .so——luajit 等脚本
+        # CI-PATCH6: Apple 平台（ios/macos）不消费 .so——lua 等脚本
         # 残留的 Linux 命名产物混进 Apple 包（macos job 实测
-        # libluajit.so）。归包侧兜底拒绝（source_root 末段含平台名时
+        # liblua.so）。归包侧兜底拒绝（source_root 末段含平台名时
         # 由调用方传入；此处按 --os 判定）。
         if getattr(main, "_apple_os", False) and ext == ".so":
             return ""
