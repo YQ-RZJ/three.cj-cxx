@@ -15,6 +15,16 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+// Windows 共享库（DLL）构建时显式导出 C API：
+// MinGW/lld 默认会自动导出全部符号；而 shaderc_capi.dll 不能 --export-all-symbols
+// （debug 构建下内嵌 glslang/spirv-opt/spirv-cross 的 7.9 万符号超过 PE 导出表
+// 65535 上限，ld.lld 直接链接失败），故由本宏标记对外入口。
+#if defined(_WIN32) && defined(SHADERC_CAPI_BUILD_DLL)
+#  define SC_API __declspec(dllexport)
+#else
+#  define SC_API
+#endif
+
 #if defined(__cplusplus)
 extern "C" {
 #endif // defined(__cplusplus)
@@ -23,7 +33,7 @@ extern "C" {
 // Version
 // =============================================================================
 
-void sc_version(int32_t* _major, int32_t* _minor);
+SC_API void sc_version(int32_t* _major, int32_t* _minor);
 
 // =============================================================================
 // Shader type
@@ -106,7 +116,7 @@ typedef struct sc_result
 /// @param _out_result     Output result (caller must call sc_result_free() when done).
 ///
 /// @return SC_SUCCESS (0) on success, negative error code on failure.
-int32_t sc_compile(
+SC_API int32_t sc_compile(
 	  const void* _varying_def
 	, uint32_t    _varying_size
 	, const void* _shader_source
@@ -116,7 +126,7 @@ int32_t sc_compile(
 );
 
 /// Free all memory associated with an sc_result_t.
-void sc_result_free(sc_result_t* _result);
+SC_API void sc_result_free(sc_result_t* _result);
 
 // =============================================================================
 // Asynchronous compile (background pthread)
@@ -138,7 +148,7 @@ typedef struct sc_job sc_job_t;
 
 /// Submit a compile job to the background worker.
 /// @return Job handle, or NULL on invalid parameters.
-sc_job_t* sc_compile_async(
+SC_API sc_job_t* sc_compile_async(
 	  const void* _varying_def
 	, uint32_t    _varying_size
 	, const void* _shader_source
@@ -149,19 +159,19 @@ sc_job_t* sc_compile_async(
 /// Wait until the job has finished. Spins with sched_yield() so it is safe to
 /// call from the browser main thread (wasi-libc futex waits are not).
 /// @return The compile status (SC_SUCCESS or a negative error code).
-int32_t sc_job_wait(sc_job_t* _job);
+SC_API int32_t sc_job_wait(sc_job_t* _job);
 
 /// Copy the finished result into _out_result (caller owns it and must call
 /// sc_result_free) and free the job handle. Must be called after sc_job_wait.
-void sc_job_take_result(sc_job_t* _job, sc_result_t* _out_result);
+SC_API void sc_job_take_result(sc_job_t* _job, sc_result_t* _out_result);
 
 /// Free a job handle without taking its result (also frees the result).
-void sc_job_free(sc_job_t* _job);
+SC_API void sc_job_free(sc_job_t* _job);
 
 /// Get the list of supported profile names.
 /// @param _count Output: number of profiles.
 /// @return Array of profile name strings (do not free).
-const char* const* sc_get_profiles(uint32_t* _count);
+SC_API const char* const* sc_get_profiles(uint32_t* _count);
 
 #if defined(__cplusplus)
 } // extern "C"

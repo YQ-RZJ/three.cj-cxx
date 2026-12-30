@@ -170,6 +170,24 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cmake/bimg)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cmake/bgfx)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cmake/capi)
 
+# MinGW（PE/COFF）共享库导出策略：
+# lld/MinGW 默认会自动导出全部符号，而 bgfx/bimg/bx 等 C++ 库需导出全部符号
+# 供下游直接链接（对齐 MSVC 的 WINDOWS_EXPORT_ALL_SYMBOLS）。
+# 例外：shaderc_capi 只对外暴露 C API（sc_*），其 DLL 静态链入 glslang/
+# spirv-opt/spirv-cross，若同样 --export-all-symbols，debug 构建会导出 7.9 万
+# 符号，超过 PE 导出表 65535 上限导致链接失败；故仅其改由 SC_API 显式导出，
+# 并用 --exclude-all-symbols 关闭自动导出。
+if(WIN32 AND NOT MSVC AND BGFX_LIBRARY_TYPE STREQUAL "SHARED")
+	foreach(_shared_tgt bgfx bimg bimg_decode bimg_encode bx geometryc_capi bimg_capi)
+		if(TARGET ${_shared_tgt})
+			target_link_options(${_shared_tgt} PRIVATE "-Wl,--export-all-symbols")
+		endif()
+	endforeach()
+	if(TARGET shaderc_capi)
+		target_link_options(shaderc_capi PRIVATE "-Wl,--exclude-all-symbols")
+	endif()
+endif()
+
 if(BGFX_INSTALL)
 	# Include module with fuction 'write_basic_package_version_file'
 	include(CMakePackageConfigHelpers)
