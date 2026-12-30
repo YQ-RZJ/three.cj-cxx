@@ -194,6 +194,12 @@ def exe_suffix():
     return ".exe" if is_windows() else ""
 
 
+def is_ci():
+    """CI 环境判定（GitHub Actions 等平台统一设置 CI=true）"""
+    v = os.environ.get("CI", "").strip().lower()
+    return v in ("1", "true", "yes", "on")
+
+
 def find_tool(name):
     """在 PATH 中查找可执行文件，返回绝对路径或 None"""
     p = shutil.which(name)
@@ -1080,6 +1086,16 @@ def main():
                             break
                         else:
                             print("  [FAIL] %s / %s 编译失败，日志: %s" % (combo_name, tc, log_path))
+                            # CI 中禁止 WINDOWS 从 mingw 静默回退 msvc：
+                            # 回退会产出 .lib 混进 .a 归包，job 却仍显示成功
+                            # （windows v1.1.0 job 实测，根因 fmt 缺 <cstdlib>）。
+                            if is_ci() and platform == "WINDOWS" and tc == "mingw":
+                                print("  [ERROR] CI 环境下 mingw 编译失败，禁止回退 msvc，直接中止")
+                                any_failed = True
+                                results.append((combo_name, "fail",
+                                                "mingw 编译失败（CI 禁止回退 msvc）"))
+                                _summary(results)
+                                sys.exit(1)
                             if tc != toolchains[-1]:
                                 print("  -> 尝试回退工具链 %s ..." % toolchains[toolchains.index(tc) + 1])
                     if not done:
