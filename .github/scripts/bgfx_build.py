@@ -146,6 +146,12 @@ def exe_suffix():
     return ".exe" if is_windows() else ""
 
 
+def is_ci():
+    """CI 环境判定（GitHub Actions 等平台统一设置 CI=true）"""
+    v = os.environ.get("CI", "").strip().lower()
+    return v in ("1", "true", "yes", "on")
+
+
 # ---------------------------------------------------------------------------
 # 交互（--batch 时禁用）
 # ---------------------------------------------------------------------------
@@ -509,14 +515,12 @@ def cmake_config(platform, mode, arch, libtype, toolchain, host, ctx):
             mk = find_tool("ninja")
             if mk:
                 cache["CMAKE_MAKE_PROGRAM"] = _fwd(mk)
-            # CI-PATCH: MinGW shared 构建必须 --export-all-symbols——
-            # bgfx.cmake 的 WINDOWS_EXPORT_ALL_SYMBOLS 只对 MSVC 生效，
-            # MinGW/ld 默认仅导出 dllexport 符号（本机实测：libbgfx.dll
-            # 只导出 57 个 C API 符号、bgfx:: C++ 符号 0 个；消费者链接
-            # bgfx::getCaps() 直接 undefined——windows x86 imgui job 同症）。
-            # 加此旗标后导出 5842 个符号，消费者链接复刻通过。
-            if libtype == "shared":
-                cache["CMAKE_SHARED_LINKER_FLAGS"] = "-Wl,--export-all-symbols"
+            # CI-PATCH: MinGW shared 的 --export-all-symbols 已下沉到
+            # bgfx.cmake/CMakeLists.txt 按目标注入：bgfx/bimg/bx 等 C++ 库与
+            # geometryc_capi/bimg_capi 仍全量导出（WINDOWS_EXPORT_ALL_SYMBOLS
+            # 只对 MSVC 生效）；shaderc_capi 例外，仅由 SC_API 显式导出 sc_*——
+            # 若全局加此旗标，debug 构建会把内嵌 glslang/spirv-opt/spirv-cross
+            # 的 7.9 万符号全部导出，超过 PE 65535 上限直接链接失败。
         # msvc: 直接使用本机 Visual Studio 生成器，无需额外 cache 变量
         return cache, env_over
 
@@ -853,6 +857,15 @@ def main():
                             break
                         else:
                             print("  [FAIL] %s / %s 编译失败，日志: %s" % (combo_name, tc, log_path))
+                            # CI 中禁止 WINDOWS 从 mingw 静默回退 msvc：
+                            # 回退会产出 .lib 混进 .a 归包，job 却仍显示成功。
+                            if is_ci() and platform == "WINDOWS" and tc == "mingw":
+                                print("  [ERROR] CI 环境下 mingw 编译失败，禁止回退 msvc，直接中止")
+                                any_failed = True
+                                results.append((combo_name, "fail",
+                                                "mingw 编译失败（CI 禁止回退 msvc）"))
+                                _summary(results)
+                                sys.exit(1)
                             if tc != toolchains[-1]:
                                 print("  -> 回退工具链 %s ..." % toolchains[toolchains.index(tc) + 1])
                     if not done:
