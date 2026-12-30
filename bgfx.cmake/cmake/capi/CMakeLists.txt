@@ -99,6 +99,9 @@ if(BGFX_LIBRARY_TYPE STREQUAL SHARED)
 	)
 	if(WIN32)
 		set_target_properties(shaderc_capi PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+		# MinGW/lld 不走 WINDOWS_EXPORT_ALL_SYMBOLS，且不能对 shaderc_capi 使用
+		# --export-all-symbols（见顶层 CMakeLists）：由 SC_API 显式导出 sc_* 入口。
+		target_compile_definitions(shaderc_capi PRIVATE SHADERC_CAPI_BUILD_DLL=1)
 	endif()
 else()
 	add_library(shaderc_capi STATIC
