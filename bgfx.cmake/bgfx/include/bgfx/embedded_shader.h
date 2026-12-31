@@ -44,6 +44,7 @@
 		|| BX_PLATFORM_OSX                \
 		|| BX_PLATFORM_RPI                \
 		|| BX_PLATFORM_VISIONOS           \
+		|| BX_PLATFORM_WASI               \
 		|| BX_PLATFORM_WINDOWS            \
 		)
 #endif // BGFX_PLATFORM_SUPPORTS_ESSL
@@ -92,6 +93,7 @@
 #	define BGFX_PLATFORM_SUPPORTS_WGSL (0 \
 		|| BX_PLATFORM_EMSCRIPTEN          \
 		|| BX_PLATFORM_LINUX              \
+		|| BX_PLATFORM_WASI               \
 		|| BX_PLATFORM_WINDOWS            \
 		|| BX_PLATFORM_OSX                \
 		)

@@ -12,7 +12,8 @@ collect_dist.py — 将 wasm32-wasi 构建产物归包为 GitHub Actions 可发�
   wasm/<arch>/<mode>/<libtype>/   # dist/ 根目录下的静态库与接口文件（*.a / *.cjo，含 std.net）
   web-runtime/vendor/             # 浏览器宿主桥：
                                   #   emscripten_gl_module.js/.wasm、
-                                  #   webgl.js、webwindow.js、webaudio.js、webnet.js
+                                  #   webgl.js、webgpu.js、wgpu_schema.js、
+                                  #   webwindow.js、webaudio.js、webnet.js
 
 使用方式：
   - wasm/<arch>/<mode>/<libtype>/* 可同步到引擎 three/libs/；
@@ -33,11 +34,19 @@ LIB_EXTS = (".a", ".cjo")
 # 宿主桥 JS 源文件（仓库内 → 包内扁平文件名）
 WEB_BRIDGES = [
     ("webgl/webgl.js", "webgl.js"),
+    ("webgpu/webgpu.js", "webgpu.js"),
+    ("webgpu/generated/wgpu_schema.js", "wgpu_schema.js"),
     ("webwindow/webwindow.js", "webwindow.js"),
     ("webaudio/webaudio.js", "webaudio.js"),
     ("webnet/webnet.js", "webnet.js"),
     ("webnet/net_client.js", "net_client.js"),
     ("webnet/webnet_worker.js", "webnet_worker.js"),
+]
+
+# 宿主桥 JS 内需要改写到同目录引用的 dist 路径（与 sync_web_runtime.py 一致）
+INLINE_PATH_REWRITES = [
+    ("../dist/emscripten_gl_module.js", "./emscripten_gl_module.js"),
+    ("../dist/wgpu_schema.js", "./wgpu_schema.js"),
 ]
 
 
@@ -77,11 +86,12 @@ def main() -> int:
     web_members = []
     for src, name in WEB_BRIDGES:
         src_path = os.path.join(CXX_ROOT, src)
-        if src == "webgl/webgl.js":
+        if src in ("webgl/webgl.js", "webgpu/webgpu.js"):
             # 与 sync_web_runtime.py 保持一致：包内使用同目录引用
             with open(src_path, "r", encoding="utf-8") as f:
-                text = f.read().replace("../dist/emscripten_gl_module.js",
-                                        "./emscripten_gl_module.js")
+                text = f.read()
+            for old, new in INLINE_PATH_REWRITES:
+                text = text.replace(old, new)
             entries.append((text, f"web-runtime/vendor/{name}", True))
             web_members.append(name)
         else:

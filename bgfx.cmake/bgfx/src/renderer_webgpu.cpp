@@ -13,6 +13,10 @@
 #	include <bx/pixelformat.h>
 #	include "renderer_webgpu.h"
 
+#	if BX_PLATFORM_WASI
+#		include "wasm_webgpu.h"
+#	endif // BX_PLATFORM_WASI
+
 namespace bgfx { namespace wgpu
 {
 	static char s_viewName[BGFX_CONFIG_MAX_VIEWS][BGFX_CONFIG_MAX_VIEW_NAME];
@@ -1020,7 +1024,7 @@ WGPU_IMPORT
 
 			bool imported = true;
 
-#if !BX_PLATFORM_EMSCRIPTEN
+#if !BX_PLATFORM_EMSCRIPTEN && !BX_PLATFORM_WASI
 			m_webgpuDll = bx::dlopen(
 #if BX_PLATFORM_WINDOWS
 				"webgpu_dawn.dll"
@@ -1068,21 +1072,21 @@ WGPU_IMPORT
 				goto error;
 			}
 
-#else // BX_PLATFORM_EMSCRIPTEN
-			BX_TRACE("Emscripten: Using statically linked WebGPU.");
+#else // BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_WASI
+			BX_TRACE("Browser wasm: using statically linked WebGPU bridge.");
 			m_webgpuDll = NULL;
 			errorState = ErrorState::LoadedWebGPU;
 
-#endif // !BX_PLATFORM_EMSCRIPTEN
+#endif // !BX_PLATFORM_EMSCRIPTEN && !BX_PLATFORM_WASI
 
 			{
 				{
 					WGPUInstanceFeatureName requiredFeatures[] =
 					{
 						WGPUInstanceFeatureName_TimedWaitAny,
-#if !BX_PLATFORM_EMSCRIPTEN
+#if !BX_PLATFORM_EMSCRIPTEN && !BX_PLATFORM_WASI
 						WGPUInstanceFeatureName_ShaderSourceSPIRV,
-#endif // !BX_PLATFORM_EMSCRIPTEN
+#endif // !BX_PLATFORM_EMSCRIPTEN && !BX_PLATFORM_WASI
 					};
 
 					WGPUInstanceDescriptor instanceDesc =
@@ -1267,18 +1271,18 @@ WGPU_IMPORT
 
 					if (WGPUStatus_Success == status)
 					{
-#if !BX_PLATFORM_EMSCRIPTEN
+#if !BX_PLATFORM_EMSCRIPTEN && !BX_PLATFORM_WASI
 						requiredLimits.maxComputeWorkgroupSizeX = 1024;
 						requiredLimits.maxComputeWorkgroupSizeY = 1024;
 						requiredLimits.maxComputeWorkgroupSizeZ = 64;
-#endif // !BX_PLATFORM_EMSCRIPTEN
+#endif // !BX_PLATFORM_EMSCRIPTEN && !BX_PLATFORM_WASI
 					}
 
 					static constexpr uint32_t kMaxEnabledTogles = 10;
 					const char* enabledToggles[kMaxEnabledTogles];
 					uint32_t enabledTogglesCount = 0;
 
-#if !BX_PLATFORM_EMSCRIPTEN
+#if !BX_PLATFORM_EMSCRIPTEN && !BX_PLATFORM_WASI
 					enabledToggles[enabledTogglesCount++] = "allow_unsafe_apis"; // TimestampWrite requires this.
 
 					if (_init.debug)
@@ -1320,15 +1324,15 @@ WGPU_IMPORT
 						.disabledToggleCount = 0,
 						.disabledToggles     = NULL,
 					};
-#endif // !BX_PLATFORM_EMSCRIPTEN
+#endif // !BX_PLATFORM_EMSCRIPTEN && !BX_PLATFORM_WASI
 
 					WGPUDeviceDescriptor deviceDesc =
 					{
-#if BX_PLATFORM_EMSCRIPTEN
+#if BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_WASI
 						.nextInChain            = NULL,
 #else
 						.nextInChain            = &dawnTogglesDescriptor.chain,
-#endif // BX_PLATFORM_EMSCRIPTEN
+#endif // BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_WASI
 						.label                  = WGPU_STRING_VIEW_INIT,
 						.requiredFeatureCount   = requiredFeatureCount,
 						.requiredFeatures       = requiredFeatures,
@@ -5261,7 +5265,7 @@ WGPU_IMPORT
 			}
 		}
 
-#if BX_PLATFORM_EMSCRIPTEN
+#if BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_WASI
 		if (WGPUTextureFormat_Undefined != format
 		&&  surfaceCaps.formatCount > 0
 		&&  format != surfaceCaps.formats[0])
@@ -5277,7 +5281,7 @@ WGPU_IMPORT
 				m_desc.formatColor = TextureFormat::RGBA8;
 			}
 		}
-#endif // BX_PLATFORM_EMSCRIPTEN
+#endif // BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_WASI
 
 		BX_ASSERT(WGPUTextureFormat_Undefined != format, "SwapChain surface format is not available!");
 
@@ -5298,7 +5302,7 @@ WGPU_IMPORT
 				,
 			.width           = m_desc.width,
 			.height          = m_desc.height,
-			.viewFormatCount = format != m_viewFormat ? 1ull : 0ull,
+			.viewFormatCount = format != m_viewFormat ? size_t(1) : size_t(0),
 			.viewFormats     = format != m_viewFormat ? &m_viewFormat : NULL,
 			.alphaMode       = WGPUCompositeAlphaMode_Auto,
 			.presentMode     = WGPUPresentMode_Fifo,
@@ -5634,6 +5638,13 @@ WGPU_IMPORT
 			.nextInChain = &surfaceSource.chain,
 			.label = toWGPUStringView("SwapChainWGPU"),
 		};
+#elif BX_PLATFORM_WASI
+		// 宿主 webgpu.js 持有 canvas 与 WebGPU 上下文，surface 由宿主按当前
+		// canvas 创建；nwh 哨兵值在 WASI 下不参与寻址。
+		BX_UNUSED(m_nwh);
+		BX_UNUSED(surfaceDesc);
+		m_surface = reinterpret_cast<WGPUSurface>(three_webgpu_create_surface());
+		return NULL != m_surface;
 #else
 #	error "Figure out WGPU surface..."
 #endif // BX_PLATFORM_*
@@ -5668,9 +5679,9 @@ WGPU_IMPORT
 	{
 		wgpuRelease(m_textureView);
 		wgpuRelease(m_texture);
-#if !BX_PLATFORM_EMSCRIPTEN
+#if !BX_PLATFORM_EMSCRIPTEN && !BX_PLATFORM_WASI
 		WGPU_CHECK(wgpuSurfacePresent(m_surface) );
-#endif // !BX_PLATFORM_EMSCRIPTEN
+#endif // !BX_PLATFORM_EMSCRIPTEN && !BX_PLATFORM_WASI
 
 		WGPUSurfaceTexture surfaceTexture = WGPU_SURFACE_TEXTURE_INIT;
 		wgpuSurfaceGetCurrentTexture(m_surface, &surfaceTexture);
@@ -5914,23 +5925,23 @@ WGPU_IMPORT
 		wgpuRelease(m_commandEncoder);
 		++m_counter;
 
-	#if !BX_PLATFORM_EMSCRIPTEN
+	#if !BX_PLATFORM_EMSCRIPTEN && !BX_PLATFORM_WASI
 		WGPU_CHECK(wgpuInstanceProcessEvents(s_renderWGPU->m_instance) );
-	#endif // !BX_PLATFORM_EMSCRIPTEN
+	#endif // !BX_PLATFORM_EMSCRIPTEN && !BX_PLATFORM_WASI
 
 		m_commandEncoder = WGPU_CHECK(wgpuDeviceCreateCommandEncoder(s_renderWGPU->m_device, NULL) );
 	}
 
 	void CommandQueueWGPU::wait()
 	{
-	#if BX_PLATFORM_EMSCRIPTEN
+	#if BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_WASI
 		wgpuInstanceProcessEvents(s_renderWGPU->m_instance);
 	#else
 		while (0 < m_counter)
 		{
 			WGPU_CHECK(wgpuInstanceProcessEvents(s_renderWGPU->m_instance) );
 		}
-	#endif // BX_PLATFORM_EMSCRIPTEN
+	#endif // BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_WASI
 	}
 
 	void CommandQueueWGPU::frame()

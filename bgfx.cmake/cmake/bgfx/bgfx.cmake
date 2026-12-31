@@ -113,6 +113,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
 	target_compile_definitions(bgfx PRIVATE
 		BGFX_CONFIG_RENDERER_OPENGLES=30
 		BGFX_CONFIG_RENDERER_OPENGLES_MIN_VERSION=30
+		# WebGPU 优先、WebGL2 回退：两个后端同时编入，运行时由 bgfx 打分选择
+		# （WASI 平台 WebGPU 分数高于 OpenGLES，见 bgfx.cpp rendererCreate），
+		# WebGPU 初始化失败时 bgfx 自动降级到 WebGL2。
+		BGFX_CONFIG_RENDERER_WEBGPU=1
 		# Normalize GL NDC/offscreen conventions at the backend (renderer_gl.cpp):
 		# vertex shader prologue remaps gl_Position.z to [0,1] depth (2z - w) and
 		# flips gl_Position.y for offscreen targets, fragment shader rewrites
@@ -123,6 +127,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
 	)
 	target_include_directories(bgfx PRIVATE
 		"${CMAKE_CURRENT_SOURCE_DIR}/../../../webgl"
+		"${CMAKE_CURRENT_SOURCE_DIR}/../../../webgpu"
 	)
 endif()
 

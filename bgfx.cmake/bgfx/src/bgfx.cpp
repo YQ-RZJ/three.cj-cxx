@@ -3375,6 +3375,13 @@ namespace bgfx
 				{
 					score += RendererType::Metal    == renderer ? 20 : 0;
 				}
+				else if (BX_ENABLED(BX_PLATFORM_WASI) )
+				{
+					// 浏览器 wasm：WebGPU 优先（支持 GPU compute），WebGPU 初始化
+					// 失败时由下方 fallback 循环降级到 WebGL2（OpenGLES）。
+					score += RendererType::WebGPU   == renderer ? 20 : 0;
+					score += RendererType::OpenGLES == renderer ? 10 : 0;
+				}
 				else if (BX_ENABLED(0
 					 ||  BX_PLATFORM_ANDROID
 					 ||  BX_PLATFORM_EMSCRIPTEN

@@ -23,7 +23,18 @@ import sys
 
 CXX_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_DIST = os.path.join(CXX_ROOT, "dist")
-DEFAULT_ENGINE_LIBS = os.path.join(os.path.dirname(CXX_ROOT), "three", "libs")
+
+
+def _default_engine_libs():
+    parent = os.path.dirname(CXX_ROOT)
+    for name in ("three.cj", "three"):
+        cand = os.path.join(parent, name, "libs")
+        if os.path.isdir(cand):
+            return cand
+    return os.path.join(parent, "three.cj", "libs")
+
+
+DEFAULT_ENGINE_LIBS = _default_engine_libs()
 
 
 def copy_file(src, dst_dir, dry_run):

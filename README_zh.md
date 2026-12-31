@@ -8,7 +8,7 @@
 
 ```
 three.cj-cxx/
-├── build.py               # wasm32-wasi 统一构建入口（全部 8 组：bgfx/jolt/imgui/miniaudio/lua/stdnet/tracy/webgl）
+├── build.py               # wasm32-wasi 统一构建入口（全部 9 组：bgfx/jolt/imgui/miniaudio/lua/stdnet/tracy/webgl/webgpu）
 ├── clean.py               # 清理 build/dist/logs/output 目录
 ├── bgfx.cmake/            # 渲染后端（bgfx / bimg / bx + C API 包装）
 ├── cimgui/                # 即时模式 UI 的 C API（Dear ImGui）；WASI 分支在 CMakeLists.txt
@@ -23,6 +23,7 @@ three.cj-cxx/
 ├── webwindow/             # 宿主侧窗口/输入/显示/剪贴板桥（webwindow.js），替代 SDL3
 ├── webaudio/              # 宿主侧音频输出桥（webaudio.js），替代 OpenAL
 ├── webgl/                 # WebGL2 宿主桥、WASI GL 转发层与 bgfx 上下文
+├── webgpu/                # WebGPU 宿主桥（webgpu.js）、WGPU C API 回调转发层与 schema 生成器
 ├── cmake/
 │   └── wasi-cjcj-toolchain.cmake  # 共享 CMake 工具链：cjcj clang + wasi-sysroot
 └── .github/
@@ -37,8 +38,8 @@ three.cj-cxx/
 
 ## 构建
 
-`build.py` 为统一入口；`.github/scripts/` 下单组脚本（以及 `webgl/webgl_build.py`）也可直接调用。
-产物都进入本仓库 `dist/`，而 `webgl/generated/` 只保留生成的 C++ 中间源。
+`build.py` 为统一入口；`.github/scripts/` 下单组脚本（以及 `webgl/webgl_build.py`、`webgpu/webgpu_build.py`）也可直接调用。
+产物都进入本仓库 `dist/`，而 `webgl/generated/`、`webgpu/generated/` 只保留生成的中间源（`wgpu_schema.js` 同时复制到 `dist/`）。
 
 ```bash
 # 统一入口（全部组；日志写入 logs/<group>.log）
@@ -48,6 +49,7 @@ python build.py --cjcj-wasm <cjcj-wasm> --emsdk <emsdk>
 python build.py --groups bgfx,jolt --cjcj-wasm <cjcj-wasm>
 python build.py --groups lua --cjcj-wasm <cjcj-wasm> --clean
 python build.py --groups webgl --cjcj-wasm <cjcj-wasm> --emsdk <emsdk> --skip-webgl-js
+python build.py --groups webgpu --cjcj-wasm <cjcj-wasm>
 
 # 清理产物（build/、dist/、logs/、output/）
 python clean.py            # 加 -k dist 保留 dist，加 -n 仅预览
@@ -57,7 +59,12 @@ python .github/scripts/wasi_libs_build.py   # 1) bgfx 系、Jolt/joltc、imgui�
 python .github/scripts/lua_wasi_build.py    # 2) Lua 5.5.1（按 C++ 编译，wasi 无 setjmp）
 python .github/scripts/tracy_wasi_build.py  # 3) Tracy 客户端（libtracyc.a）
 python webgl/webgl_build.py                 # 4) WebGL2 JS 导入模块与 WASI GL 转发层
+python webgpu/webgpu_build.py               # 5) WebGPU 宿主桥（schema 生成 + 回调转发层，无需 Emscripten）
 ```
+
+浏览器侧优先使用 WebGPU（支持 GPU compute），WebGPU 不可用时由 bgfx 自动回退 WebGL2。
+WebGPU 后端只接受 WGSL：WASI 构建默认开启 `BGFX_BUILD_TOOLS_SHADER_WGSL=ON`，`shaderc_capi`
+编入 tint（`SHADERC_CONFIG_HAS_TINT=1`），引擎运行时把 bgfx 着色器经 glslang → SPIR-V → tint 编译为 WGSL。
 
 CI：`.github/workflows/linux.yml` 运行在 `ubuntu-latest`（wasm 跨平台，单系统平台即可）。
 它下载 cjcj-wasm 工具链与 Emscripten SDK，运行 `python3 .github/scripts/ci_build.py`，
@@ -97,7 +104,11 @@ CI：`.github/workflows/linux.yml` 运行在 `ubuntu-latest`（wasm 跨平台，
 | `bgfx.cmake/bx/src/debug.cpp` | wasi 下禁用 `__builtin_return_address` 调用栈 |
 | `bgfx.cmake/bx/src/process.cpp` | wasi 下无 `popen`/`pclose` |
 | `bgfx.cmake/bimg/3rdparty/nvtt/nvcore/{posh.h,nvcore.h}` | 识别 wasm32 / wasi |
-| `bgfx.cmake/cmake/bgfx/bgfx.cmake` | WASI 下启用 `BGFX_CONFIG_GL_NORMALIZE_NDC_CONVENTIONS=1`，使 GL 后端归一化 NDC z / 离屏 Y 原点并上报类 D3D caps（`homogeneousDepth=0`、`originBottomLeft=0`） |
+| `bgfx.cmake/cmake/bgfx/bgfx.cmake` | WASI 下启用 `BGFX_CONFIG_GL_NORMALIZE_NDC_CONVENTIONS=1`，使 GL 后端归一化 NDC z / 离屏 Y 原点并上报类 D3D caps（`homogeneousDepth=0`、`originBottomLeft=0`）；同时编入 WebGPU 后端（`BGFX_CONFIG_RENDERER_WEBGPU=1`），与 OpenGLES/WebGL2 共存 |
+| `bgfx.cmake/cmake/bgfx/CMakeLists.txt` | WASI 构建默认开启 `BGFX_BUILD_TOOLS_SHADER_WGSL=ON`（tint WGSL 后端） |
+| `bgfx.cmake/cmake/capi/CMakeLists.txt` | WASI 下 `shaderc_capi` 启用 tint（`SHADERC_CONFIG_HAS_TINT=1`）并把 `libtint.a` 并入 `libshaderc_capi.a`；`INTERFACE` 目标 `webgpu` 不参与归档合并 |
+| `bgfx.cmake/bgfx/src/renderer_webgpu.h` / `renderer_webgpu.cpp` | WASI 平台适配：静态链接 WebGPU（不走 dlopen）、不请求 SPIR-V/dawn toggles、surface 由宿主 `three_webgpu_create_surface()` 创建、`present()` 跳过 `wgpuSurfacePresent`、swapchain 格式按宿主能力重映射、`viewFormatCount` 避免 wasm32 `size_t` 收窄 |
+| `bgfx.cmake/bgfx/src/bgfx.cpp` | WASI 渲染器打分：WebGPU（20）优先于 OpenGLES/WebGL2（10），WebGPU 初始化失败时由 bgfx fallback 自动降级到 WebGL2 |
 | `bgfx.cmake/bgfx/src/renderer_gl.cpp` | GLES/WebGL2：在 `TextureGL::commit` 中对非 compare 深度/深度模板纹理采样强制点过滤（覆盖 sampler-object 路径；普通深度纹理按 LINEAR 采样会返回 0 并破坏 VSM blur），硬件 compare 采样器保留 `GL_LINEAR`；注入的 `bgfx_indirectArgBase` NDC 修正 uniform 在顶点/片元阶段均声明为 `highp`，使读取 `gl_FragCoord` 的片元着色器可正常链接（否则报 `Precisions of uniform 'bgfx_indirectArgBase' differ`，导致阴影深度程序链接失败、全部阴影丢失） |
 | `JoltPhysics/Jolt/Core/Core.h` | `__wasi__` 复用 `JPH_PLATFORM_WASM` 分支 |
 | `cimgui/CMakeLists.txt` | WASI 构建分支（libimgui.a = cimgui + imgui_impl_bgfx） |

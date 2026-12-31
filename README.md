@@ -8,7 +8,7 @@
 
 ```
 three.cj-cxx/
-├── build.py               # Unified wasm32-wasi build entry (all 8 groups: bgfx/jolt/imgui/miniaudio/lua/stdnet/tracy/webgl)
+├── build.py               # Unified wasm32-wasi build entry (all 9 groups: bgfx/jolt/imgui/miniaudio/lua/stdnet/tracy/webgl/webgpu)
 ├── clean.py               # Clean build/dist/logs/output directories
 ├── bgfx.cmake/            # Rendering backend (bgfx / bimg / bx + C API wrappers)
 ├── cimgui/                # Immediate-mode UI C API (Dear ImGui); WASI branch in CMakeLists.txt
@@ -23,6 +23,7 @@ three.cj-cxx/
 ├── webwindow/             # Host-side window/input/display/clipboard bridge (webwindow.js), replaces SDL3
 ├── webaudio/              # Host-side audio output bridge (webaudio.js), replaces OpenAL
 ├── webgl/                 # WebGL2 host bridge, WASI GL forwarding layer and bgfx context
+├── webgpu/                # WebGPU host bridge (webgpu.js), WGPU C API callback shim and schema generator
 ├── cmake/
 │   └── wasi-cjcj-toolchain.cmake  # Shared CMake toolchain: cjcj clang + wasi-sysroot
 └── .github/
@@ -38,9 +39,10 @@ three.cj-cxx/
 ## Building
 
 `build.py` is the unified entry; individual scripts in `.github/scripts/`
-(and `webgl/webgl_build.py`) can also be invoked directly. All artifacts go
-into this repository's `dist/`, while `webgl/generated/` only keeps generated
-C++ intermediate sources.
+(and `webgl/webgl_build.py`, `webgpu/webgpu_build.py`) can also be invoked
+directly. All artifacts go into this repository's `dist/`, while
+`webgl/generated/` and `webgpu/generated/` only keep generated intermediate
+sources (`wgpu_schema.js` is also copied into `dist/`).
 
 ```bash
 # Unified entry (all groups; logs to logs/<group>.log)
@@ -50,6 +52,7 @@ python build.py --cjcj-wasm <cjcj-wasm> --emsdk <emsdk>
 python build.py --groups bgfx,jolt --cjcj-wasm <cjcj-wasm>
 python build.py --groups lua --cjcj-wasm <cjcj-wasm> --clean
 python build.py --groups webgl --cjcj-wasm <cjcj-wasm> --emsdk <emsdk> --skip-webgl-js
+python build.py --groups webgpu --cjcj-wasm <cjcj-wasm>
 
 # Clean build artifacts (build/, dist/, logs/, output/)
 python clean.py            # add -k dist to keep dist, or -n for dry-run
@@ -59,7 +62,14 @@ python .github/scripts/wasi_libs_build.py   # 1) bgfx family, Jolt/joltc, imgui,
 python .github/scripts/lua_wasi_build.py    # 2) Lua 5.5.1 (compiled as C++, no setjmp on wasi)
 python .github/scripts/tracy_wasi_build.py  # 3) Tracy client (libtracyc.a)
 python webgl/webgl_build.py                 # 4) WebGL2 JS imports + WASI GL forwarding layer
+python webgpu/webgpu_build.py               # 5) WebGPU host bridge (schema generation + callback shim, no Emscripten)
 ```
+
+In the browser the engine prefers WebGPU (GPU compute support) and lets bgfx
+fall back to WebGL2 when WebGPU is unavailable. The WebGPU backend only
+accepts WGSL: the WASI build enables `BGFX_BUILD_TOOLS_SHADER_WGSL=ON`, builds
+tint into `shaderc_capi` (`SHADERC_CONFIG_HAS_TINT=1`), and the engine compiles
+bgfx shaders at runtime through glslang -> SPIR-V -> tint -> WGSL.
 
 CI: `.github/workflows/linux.yml` runs on `ubuntu-latest` (wasm is
 cross-platform, so a single OS is enough). It downloads the cjcj-wasm
@@ -104,7 +114,11 @@ All are `wasm32-wasi` platform adaptations and do not change native behaviour:
 | `bgfx.cmake/bx/src/debug.cpp` | disable `__builtin_return_address` call stacks |
 | `bgfx.cmake/bx/src/process.cpp` | no `popen`/`pclose` on wasi |
 | `bgfx.cmake/bimg/3rdparty/nvtt/nvcore/{posh.h,nvcore.h}` | recognise wasm32 / wasi |
-| `bgfx.cmake/cmake/bgfx/bgfx.cmake` | WASI: enable `BGFX_CONFIG_GL_NORMALIZE_NDC_CONVENTIONS=1` so the GL backend normalizes NDC z / offscreen Y origin and reports D3D-like caps (`homogeneousDepth=0`, `originBottomLeft=0`) |
+| `bgfx.cmake/cmake/bgfx/bgfx.cmake` | WASI: enable `BGFX_CONFIG_GL_NORMALIZE_NDC_CONVENTIONS=1` so the GL backend normalizes NDC z / offscreen Y origin and reports D3D-like caps (`homogeneousDepth=0`, `originBottomLeft=0`); also compile the WebGPU backend (`BGFX_CONFIG_RENDERER_WEBGPU=1`) alongside OpenGLES/WebGL2 |
+| `bgfx.cmake/cmake/bgfx/CMakeLists.txt` | WASI builds enable `BGFX_BUILD_TOOLS_SHADER_WGSL=ON` (tint WGSL backend) by default |
+| `bgfx.cmake/cmake/capi/CMakeLists.txt` | WASI `shaderc_capi` enables tint (`SHADERC_CONFIG_HAS_TINT=1`) and merges `libtint.a` into `libshaderc_capi.a`; the INTERFACE `webgpu` target is skipped by the archive merge |
+| `bgfx.cmake/bgfx/src/renderer_webgpu.h` / `renderer_webgpu.cpp` | WASI platform adaptation: statically linked WebGPU (no dlopen), no SPIR-V/dawn toggles, surface created by host `three_webgpu_create_surface()`, `present()` skips `wgpuSurfacePresent`, swapchain format remapped from host caps, `viewFormatCount` avoids wasm32 `size_t` narrowing |
+| `bgfx.cmake/bgfx/src/bgfx.cpp` | WASI renderer scoring: WebGPU (20) preferred over OpenGLES/WebGL2 (10); when WebGPU init fails bgfx's fallback chain selects WebGL2 |
 | `bgfx.cmake/bgfx/src/renderer_gl.cpp` | GLES/WebGL2: force point filtering for non-compare depth/depth-stencil texture sampling in `TextureGL::commit` (covers the sampler-object path; plain depth sampling of a LINEAR depth texture returns 0 and breaks VSM blur), keep GL_LINEAR for hardware-compare samplers; declare the injected `bgfx_indirectArgBase` NDC-fixup uniform with `highp` in both stages so fragment shaders reading `gl_FragCoord` link (otherwise `Precisions of uniform 'bgfx_indirectArgBase' differ`, which made the shadow depth program fail to link and dropped all shadows) |
 | `JoltPhysics/Jolt/Core/Core.h` | `__wasi__` reuses the `JPH_PLATFORM_WASM` branch |
 | `cimgui/CMakeLists.txt` | WASI build branch (libimgui.a = cimgui + imgui_impl_bgfx) |

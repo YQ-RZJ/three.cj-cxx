@@ -6,10 +6,11 @@ build.py — three.cj-cxx wasm32-wasi 全库统一构建入口（跨平台）
 编排 wasm32-wasi 构建脚本（.github/scripts/*.py 与 webgl/webgl_build.py），
 支持全量或局部构建：
 
-    python build.py                              # 全部 8 组（bgfx/jolt/imgui/miniaudio/lua/stdnet/tracy/webgl）
+    python build.py                              # 全部 9 组（bgfx/jolt/imgui/miniaudio/lua/stdnet/tracy/webgl/webgpu）
     python build.py --groups bgfx,jolt            # 局部：只编指定组
     python build.py --groups lua --clean          # 清理该组 build 目录后重编
     python build.py --groups webgl --skip-webgl-js # 跳过 Emscripten JS 模块（仅编译 C++ 转发层）
+    python build.py --groups webgpu               # WebGPU 宿主桥（无需 Emscripten）
     python build.py --cjcj-wasm D:/venv/cjcj-wasm --emsdk D:/venv/emsdk
 
 工具链也可以通过环境变量指定：
@@ -32,7 +33,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))            # three.cj-cxx/
 SCRIPTS = os.path.join(HERE, ".github", "scripts")
 
 # 组 → 构建脚本 / 产物中间目录
-GROUPS = ["bgfx", "jolt", "imgui", "miniaudio", "lua", "stdnet", "tracy", "webgl"]
+GROUPS = ["bgfx", "jolt", "imgui", "miniaudio", "lua", "stdnet", "tracy", "webgl", "webgpu"]
 
 # 组 → 构建中间目录（--clean 时删除）
 GROUP_BUILD_DIRS = {
@@ -44,6 +45,7 @@ GROUP_BUILD_DIRS = {
     "stdnet": "wasm-stdnet",
     "tracy": "wasm-tracy",
     "webgl": "wasm-webgl",
+    "webgpu": "wasm-webgpu",
 }
 
 # 使用 wasi_libs_build.py 的组
@@ -60,6 +62,8 @@ def script_path(group: str) -> str:
         return os.path.join(SCRIPTS, "tracy_wasi_build.py")
     if group == "webgl":
         return os.path.join(HERE, "webgl", "webgl_build.py")
+    if group == "webgpu":
+        return os.path.join(HERE, "webgpu", "webgpu_build.py")
     return os.path.join(SCRIPTS, "wasi_libs_build.py")
 
 
@@ -118,6 +122,10 @@ def build_command(group: str, args, cjcj_wasm: str, emsdk: str) -> list:
         else:
             cmd += ["--emsdk", emsdk]
         return cmd
+    if group == "webgpu":
+        return [sys.executable, script,
+                "--dist", dist,
+                "--cjcj-wasm", cjcj_wasm]
     raise ValueError(f"unknown group: {group}")
 
 

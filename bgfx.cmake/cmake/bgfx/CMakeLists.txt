@@ -28,7 +28,13 @@ if(BGFX_BUILD_TOOLS_SHADER)
 	# SHADERC_CONFIG_HAS_TINT）。tint(dawn) 源码与部分 NDK clang 不兼容
 	#（missing 'typename'，OHOS arm64 实测），且 shaderc_capi 硬编码
 	# HAS_TINT=0 根本不消费它——本地开关默认 OFF，WGSL 需求方自行置 ON。
-	option(BGFX_BUILD_TOOLS_SHADER_WGSL "Build WGSL (tint/webgpu) shader backend" OFF)
+	# WASI（浏览器）构建默认启用 WGSL：WebGPU 后端只接受 WGSL 着色器，
+	# 引擎 wasm 侧运行时用 shaderc 编译到 WGSL（glslang -> SPIR-V -> tint -> WGSL）。
+	if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+		option(BGFX_BUILD_TOOLS_SHADER_WGSL "Build WGSL (tint/webgpu) shader backend" ON)
+	else()
+		option(BGFX_BUILD_TOOLS_SHADER_WGSL "Build WGSL (tint/webgpu) shader backend" OFF)
+	endif()
 	if(BGFX_BUILD_TOOLS_SHADER_WGSL)
 		include(3rdparty/webgpu.cmake)
 		include(3rdparty/tint.cmake)

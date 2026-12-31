@@ -158,6 +158,45 @@ function readCString(memory, ptr) {
   return new TextDecoder().decode(copy);
 }
 
+// GL entry points imported by the wasm module (bgfx GL backend + libwebgl_glue.a).
+// When WebGPU is selected the canvas cannot own a WebGL2 context as well, but
+// these imports must still be satisfied so the module can instantiate.
+const GL_IMPORT_NAMES = (
+  "ActiveTexture AttachShader BeginQuery BindBuffer BindBufferBase BindBufferRange BindFramebuffer " +
+  "BindRenderbuffer BindSampler BindTexture BindVertexArray BlendColor BlendEquation BlendEquationSeparate " +
+  "BlendFunc BlendFuncSeparate BlitFramebuffer BufferData BufferSubData CheckFramebufferStatus Clear " +
+  "ClearBufferfv ClearBufferiv ClearBufferuiv ClearColor ClearDepthf ClearStencil ColorMask CompileShader " +
+  "CompressedTexImage2D CompressedTexImage3D CompressedTexSubImage2D CompressedTexSubImage3D " +
+  "CopyBufferSubData CopyTexSubImage2D CreateProgram CreateShader CullFace DeleteBuffers DeleteFramebuffers " +
+  "DeleteProgram DeleteQueries DeleteRenderbuffers DeleteSamplers DeleteShader DeleteTextures DeleteVertexArrays " +
+  "DepthFunc DepthMask DetachShader Disable DisableVertexAttribArray DrawArrays DrawArraysInstanced DrawBuffers " +
+  "DrawElements DrawElementsInstanced Enable EnableVertexAttribArray EndQuery Finish Flush FramebufferRenderbuffer " +
+  "FramebufferTexture2D FramebufferTextureLayer FrontFace GenBuffers GenerateMipmap GenFramebuffers GenQueries " +
+  "GenRenderbuffers GenSamplers GenTextures GenVertexArrays GetActiveAttrib GetActiveUniform GetAttribLocation " +
+  "GetError GetFloatv GetIntegerv GetInternalformativ GetProgramBinary GetProgramInfoLog GetProgramiv GetQueryiv " +
+  "GetQueryObjectuiv GetShaderInfoLog GetShaderiv GetString GetStringi GetUniformLocation InvalidateFramebuffer " +
+  "LinkProgram MapBufferRange PixelStorei PolygonOffset PolygonOffsetClampEXT ProgramBinary ProgramParameteri " +
+  "ReadBuffer ReadPixels RenderbufferStorage RenderbufferStorageMultisample SamplerParameterf SamplerParameterfv " +
+  "SamplerParameteri Scissor ShaderSource StencilFunc StencilFuncSeparate StencilMask StencilMaskSeparate StencilOp " +
+  "StencilOpSeparate TexImage2D TexImage3D TexParameterf TexParameterfv TexParameteri TexParameteriv TexStorage2D " +
+  "TexStorage3D TexSubImage2D TexSubImage3D Uniform1f Uniform1fv Uniform1i Uniform1iv Uniform2fv Uniform3fv " +
+  "Uniform4f Uniform4fv UniformMatrix3fv UniformMatrix4fv UnmapBuffer UseProgram VertexAttrib1f VertexAttrib2f " +
+  "VertexAttrib3f VertexAttrib4f VertexAttribDivisor VertexAttribIPointer VertexAttribPointer Viewport"
+).split(" ");
+
+function createWebglStubImports() {
+  const imports = {};
+  for (const name of GL_IMPORT_NAMES) imports["emscripten_gl" + name] = () => 0;
+  imports.three_webgl_create_context = () => 0;
+  imports.three_webgl_destroy_context = () => 0;
+  imports.three_webgl_make_current = () => 0;
+  imports.three_webgl_resize_context = () => 0;
+  imports.three_webgl_get_current_context = () => 0;
+  imports.three_webgl_enable_extension = () => 0;
+  return imports;
+}
+
 export {
   createWebglRuntime,
+  createWebglStubImports,
 };

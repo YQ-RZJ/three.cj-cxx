@@ -9,8 +9,25 @@ import sys
 
 
 CXX_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DEFAULT_ENGINE = os.path.join(os.path.dirname(CXX_ROOT), "three")
+
+
+def _default_engine():
+    parent = os.path.dirname(CXX_ROOT)
+    for name in ("three.cj", "three"):
+        cand = os.path.join(parent, name)
+        if os.path.isdir(cand):
+            return cand
+    return os.path.join(parent, "three.cj")
+
+
+DEFAULT_ENGINE = _default_engine()
 DEFAULT_DIST = os.path.join(CXX_ROOT, "dist")
+
+# 复制后需要把 dist 相对路径改写为 vendor 同目录引用的宿主桥 JS
+PATH_REWRITES = {
+    "webgl.js": [("../dist/emscripten_gl_module.js", "./emscripten_gl_module.js")],
+    "webgpu.js": [("../dist/wgpu_schema.js", "./wgpu_schema.js")],
+}
 
 
 def copy_one(src, dst, dry_run):
@@ -43,6 +60,10 @@ def main():
              os.path.join(vendor, "emscripten_gl_module.wasm"), args.dry_run)
     copy_one(os.path.join(CXX_ROOT, "webgl", "webgl.js"),
              os.path.join(vendor, "webgl.js"), args.dry_run)
+    copy_one(os.path.join(CXX_ROOT, "webgpu", "webgpu.js"),
+             os.path.join(vendor, "webgpu.js"), args.dry_run)
+    copy_one(os.path.join(dist, "wgpu_schema.js"),
+             os.path.join(vendor, "wgpu_schema.js"), args.dry_run)
     copy_one(os.path.join(CXX_ROOT, "webwindow", "webwindow.js"),
              os.path.join(vendor, "webwindow.js"), args.dry_run)
     copy_one(os.path.join(CXX_ROOT, "webaudio", "webaudio.js"),
@@ -55,10 +76,12 @@ def main():
              os.path.join(vendor, "webnet_worker.js"), args.dry_run)
 
     if not args.dry_run:
-        webgl = os.path.join(vendor, "webgl.js")
-        text = open(webgl, "r", encoding="utf-8").read()
-        text = text.replace("../dist/emscripten_gl_module.js", "./emscripten_gl_module.js")
-        open(webgl, "w", encoding="utf-8", newline="\n").write(text)
+        for name, rewrites in PATH_REWRITES.items():
+            path = os.path.join(vendor, name)
+            text = open(path, "r", encoding="utf-8").read()
+            for old, new in rewrites:
+                text = text.replace(old, new)
+            open(path, "w", encoding="utf-8", newline="\n").write(text)
     print("[OK] web runtime vendor synchronized into " + vendor)
     return 0
 

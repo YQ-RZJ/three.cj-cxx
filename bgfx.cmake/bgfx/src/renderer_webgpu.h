@@ -24,9 +24,11 @@
 #	define WGPU_CHECK(_call) _call
 #endif // BGFX_CONFIG_DEBUG
 
-#if !BX_PLATFORM_EMSCRIPTEN
+// WASI（three.cj 浏览器构建）与 Emscripten 一样静态链接 WebGPU 实现
+// （webgpu/wgpu_bridge.cpp 提供的 WGPU C API 桥），不能跳过头文件声明。
+#if !BX_PLATFORM_EMSCRIPTEN && !BX_PLATFORM_WASI
 #	define WGPU_SKIP_DECLARATIONS
-#endif // !BX_PLATFORM_EMSCRIPTEN
+#endif // !BX_PLATFORM_EMSCRIPTEN && !BX_PLATFORM_WASI
 #include <dawn/include/webgpu/webgpu.h>
 
 #if USE_WEBGPU_DYNAMIC_LIB

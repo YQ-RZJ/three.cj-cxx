@@ -132,11 +132,20 @@ else()
 	set(SHADERC_CAPI_GLSLANG 1)
 endif()
 
+# WASI（浏览器）侧 WebGPU 后端只接受 WGSL，shaderc 需要 tint 后端才能把
+# bgfx 着色器（glslang HLSL 前端 -> SPIR-V）翻译成 WGSL；tint 仅在
+# BGFX_BUILD_TOOLS_SHADER_WGSL=ON 时存在（WASI 构建默认开启）。
+if(CMAKE_SYSTEM_NAME STREQUAL "WASI" AND TARGET tint)
+	set(SHADERC_CAPI_TINT 1)
+else()
+	set(SHADERC_CAPI_TINT 0)
+endif()
+
 target_compile_definitions(shaderc_capi PRIVATE
 	SHADERC_CONFIG_HAS_D3DCOMPILER=${SHADERC_CAPI_D3DCOMPILER} #
 	SHADERC_CONFIG_HAS_DXC=0 #
 	SHADERC_CONFIG_HAS_GLSLANG=${SHADERC_CAPI_GLSLANG} #
-	SHADERC_CONFIG_HAS_TINT=0 #
+	SHADERC_CONFIG_HAS_TINT=${SHADERC_CAPI_TINT} #
 )
 
 target_include_directories(
@@ -158,9 +167,13 @@ target_include_directories(
 # harmless for STATIC archives (no link step) but fatal when linking a DLL,
 # therefore only link the targets that actually exist.
 set(SHADERC_CAPI_SHADER_DEPS)
-foreach(_dep glslang spirv-opt spirv-cross webgpu)
+foreach(_dep glslang spirv-opt spirv-cross webgpu tint)
 	if(TARGET ${_dep})
-		list(APPEND SHADERC_CAPI_SHADER_DEPS ${_dep})
+		# webgpu 是 INTERFACE（仅头文件）目标，没有归档可合并
+		get_target_property(_dep_type ${_dep} TYPE)
+		if(NOT _dep_type STREQUAL "INTERFACE_LIBRARY")
+			list(APPEND SHADERC_CAPI_SHADER_DEPS ${_dep})
+		endif()
 	endif()
 endforeach()
 
@@ -207,9 +220,10 @@ if(NOT BGFX_LIBRARY_TYPE STREQUAL SHARED AND SHADERC_CAPI_SHADER_DEPS)
 	)
 	# 2) 依赖归档整库合并——ar MRI 脚本（OPEN/ADDLIB/SAVE），不解包成员，
 	# 规避 Windows 大小写不敏感文件系统的同名成员覆盖问题
+	string(REPLACE ";" "," _SC_MERGE_DEPS "${SHADERC_CAPI_SHADER_DEPS}")
 	add_custom_command(TARGET shaderc_capi POST_BUILD
 		COMMAND ${CMAKE_COMMAND}
-			-DDEPS=glslang,spirv-opt,spirv-cross
+			-DDEPS=${_SC_MERGE_DEPS}
 			-DAR=${CMAKE_AR}
 			-DOUTPUT=$<TARGET_FILE:shaderc_capi>
 			-DCAPI=$<TARGET_FILE:shaderc_capi>

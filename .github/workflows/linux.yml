@@ -11,7 +11,7 @@ on:
         required: false
         default: ""
       groups:
-        description: "组清单（按序，留空=全部）：bgfx,jolt,imgui,miniaudio,lua,stdnet,tracy,webgl"
+        description: "组清单（按序，留空=全部）：bgfx,jolt,imgui,miniaudio,lua,stdnet,tracy,webgl,webgpu"
         required: false
         default: ""
       wasm-toolchain-url:

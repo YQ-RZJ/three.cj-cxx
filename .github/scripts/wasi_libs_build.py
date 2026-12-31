@@ -148,7 +148,9 @@ def build_bgfx(cmake, jobs, out_dir):
         # CMake only creates them under BGFX_BUILD_TOOLS_SHADER, and
         # shaderc_capi merges those archives into itself for WASI.
         "-DBGFX_BUILD_TOOLS_SHADER=ON",
-        "-DBGFX_BUILD_TOOLS_SHADER_WGSL=OFF",
+        # WGSL (tint) 后端：浏览器 WebGPU 只接受 WGSL，引擎 wasm 侧运行时
+        # 用 shaderc 把 bgfx 着色器编译到 WGSL（glslang -> SPIR-V -> tint）。
+        "-DBGFX_BUILD_TOOLS_SHADER_WGSL=ON",
         "-DBGFX_BUILD_TOOLS_GEOMETRY=OFF",
         "-DBGFX_BUILD_TOOLS_TEXTURE=OFF",
         "-DBGFX_BUILD_TOOLS_BIN2C=OFF",
