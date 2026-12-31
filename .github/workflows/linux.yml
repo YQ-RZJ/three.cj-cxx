@@ -37,8 +37,8 @@ on:
           各组脚本经 find_tool("clang") 优先命中 cjcj clang，依赖库与
           消费端编译器同源；arm64 交叉仍走 aarch64-linux-gnu-gcc。留空=系统 clang。
         required: false
-        # CI-PATCH10: 默认对齐 cjcj v0.0.2 linux-x64 包（clang/LLD 15.0.4）
-        default: "https://github.com/cjcj-dev/cjcj/releases/download/v0.0.2/cjcj-0.0.2-linux-x64.tar.gz"
+        # CI-PATCH10: 默认对齐 cjcj v0.0.9 linux-x64 包（clang/LLD 15.0.4）
+        default: "https://github.com/cjcj-dev/cjcj/releases/download/v0.0.9/cjcj-0.0.9-linux-x64.tar.gz"
 
 permissions:
   contents: read
@@ -128,7 +128,7 @@ jobs:
       - name: Install cjcj toolchain (clang 15.0.4)
         if: matrix.arch == 'x86_64'
         run: |
-          curl -fsSL "${{ inputs.cjcj-toolchain-url || 'https://github.com/cjcj-dev/cjcj/releases/download/v0.0.2/cjcj-0.0.2-linux-x64.tar.gz' }}" -o cjcj-sdk.tar.gz
+          curl -fsSL "${{ inputs.cjcj-toolchain-url || 'https://github.com/cjcj-dev/cjcj/releases/download/v0.0.9/cjcj-0.0.9-linux-x64.tar.gz' }}" -o cjcj-sdk.tar.gz
           mkdir -p "$RUNNER_TEMP/cjcj-sdk"
           tar -xzf cjcj-sdk.tar.gz -C "$RUNNER_TEMP/cjcj-sdk"
           BIN=$(find "$RUNNER_TEMP/cjcj-sdk" \( -type f -o -type l \) -path '*bin/clang' | head -1)

@@ -41,8 +41,8 @@ on:
           侧消费端编译器同源；C++ 编译仍由 OHOS SDK（--ohos-sdk）驱动。
           留空=不安装。
         required: false
-        # CI-PATCH10: 默认对齐 cjcj v0.0.2 windows-x64-ohos 交叉包（clang/LLD 15.0.4）
-        default: "https://github.com/cjcj-dev/cjcj/releases/download/v0.0.2/cjcj-0.0.2-windows-x64-ohos.zip"
+        # CI-PATCH10: 默认对齐 cjcj v0.0.9 windows-x64-ohos 交叉包（clang/LLD 15.0.4）
+        default: "https://github.com/cjcj-dev/cjcj/releases/download/v0.0.9/cjcj-0.0.9-windows-x64-ohos.zip"
 
 permissions:
   contents: read
@@ -167,7 +167,7 @@ jobs:
       - name: Install cjcj toolchain (clang 15.0.4)
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri "${{ inputs.cjcj-toolchain-url || 'https://github.com/cjcj-dev/cjcj/releases/download/v0.0.2/cjcj-0.0.2-windows-x64-ohos.zip' }}" -OutFile cjcj-toolchain.zip
+          Invoke-WebRequest -Uri "${{ inputs.cjcj-toolchain-url || 'https://github.com/cjcj-dev/cjcj/releases/download/v0.0.9/cjcj-0.0.9-windows-x64-ohos.zip' }}" -OutFile cjcj-toolchain.zip
           Expand-Archive cjcj-toolchain.zip -DestinationPath C:\cjcj-toolchain
           $candidates = Get-ChildItem C:\cjcj-toolchain -Recurse -Filter "clang.exe" -ErrorAction SilentlyContinue |
             Select-Object -ExpandProperty Directory

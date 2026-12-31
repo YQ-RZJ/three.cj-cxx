@@ -44,8 +44,8 @@ on:
           clang 的脚本与 cangjie 侧对齐消费端编译器；C++ 编译仍由
           NDK（--ndk）驱动。留空=不安装。
         required: false
-        # CI-PATCH10: 默认对齐 cjcj v0.0.2 linux-x64-android 交叉包（clang/LLD 15.0.4）
-        default: "https://github.com/cjcj-dev/cjcj/releases/download/v0.0.2/cjcj-0.0.2-linux-x64-android.tar.gz"
+        # CI-PATCH10: 默认对齐 cjcj v0.0.9 linux-x64-android 交叉包（clang/LLD 15.0.4）
+        default: "https://github.com/cjcj-dev/cjcj/releases/download/v0.0.9/cjcj-0.0.9-linux-x64-android.tar.gz"
 
 permissions:
   contents: read
@@ -90,7 +90,7 @@ jobs:
       # 探测 clang 的脚本与 cangjie 侧消费端编译器同源。
       - name: Install cjcj toolchain (clang 15.0.4)
         run: |
-          curl -fsSL "${{ inputs.cjcj-toolchain-url || 'https://github.com/cjcj-dev/cjcj/releases/download/v0.0.2/cjcj-0.0.2-linux-x64-android.tar.gz' }}" -o cjcj-sdk.tar.gz
+          curl -fsSL "${{ inputs.cjcj-toolchain-url || 'https://github.com/cjcj-dev/cjcj/releases/download/v0.0.9/cjcj-0.0.9-linux-x64-android.tar.gz' }}" -o cjcj-sdk.tar.gz
           mkdir -p "$RUNNER_TEMP/cjcj-sdk"
           tar -xzf cjcj-sdk.tar.gz -C "$RUNNER_TEMP/cjcj-sdk"
           BIN=$(find "$RUNNER_TEMP/cjcj-sdk" \( -type f -o -type l \) -path '*bin/clang' | head -1)
