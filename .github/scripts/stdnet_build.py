@@ -4,7 +4,7 @@
 stdnet_build.py — 构建 wasm32-wasi 版 std.net（libstd.net.a + std.net.cjo）
 
 为什么由 three.cj-cxx 提供 std.net：
-  cjcj-wasm 0.0.8 只在 native / wasip2 / wasip3 提供 std.net，wasm32-wasi 目标
+  cjcj-wasm 0.0.9 只在 native / wasip2 / wasip3 提供 std.net，wasm32-wasi 目标
   没有 std.net。three.cj 的 src/network / httpclient4cj 直接 import std.net.*，
   因此这里用仓颉源码实现 std.net 公开面，并在 wasm 下把 TcpSocket 桥接到宿主
   WebSocket（env.three_web_ws_*，与 webnet/webnet.js 的 ABI 一致），使浏览器

@@ -17,7 +17,7 @@ on:
       wasm-toolchain-url:
         description: "cjcj wasm 工具链压缩包 URL（linux-x64-wasm）"
         required: false
-        default: "https://github.com/cjcj-dev/cjcj/releases/download/v0.0.8/cjcj-0.0.8-linux-x64-wasm.tar.gz"
+        default: "https://github.com/cjcj-dev/cjcj/releases/download/v0.0.9/cjcj-0.0.9-linux-x64-wasm.tar.gz"
       emsdk-version:
         description: "Emscripten SDK 版本（留空或 latest 表示最新）"
         required: false
@@ -41,7 +41,7 @@ jobs:
 
       - name: Install cjcj-wasm toolchain
         run: |
-          URL="${{ inputs.wasm-toolchain-url || 'https://github.com/cjcj-dev/cjcj/releases/download/v0.0.8/cjcj-0.0.8-linux-x64-wasm.tar.gz' }}"
+          URL="${{ inputs.wasm-toolchain-url || 'https://github.com/cjcj-dev/cjcj/releases/download/v0.0.9/cjcj-0.0.9-linux-x64-wasm.tar.gz' }}"
           mkdir -p "$RUNNER_TEMP/cjcj-wasm"
           curl -fL "$URL" -o "$RUNNER_TEMP/cjcj-wasm.tar.gz"
           tar -xzf "$RUNNER_TEMP/cjcj-wasm.tar.gz" -C "$RUNNER_TEMP/cjcj-wasm"
